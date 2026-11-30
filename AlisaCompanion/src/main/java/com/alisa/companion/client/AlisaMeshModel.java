@@ -162,7 +162,7 @@ public class AlisaMeshModel extends EntityModel<AlisaEntity> {
     private static void putVertex(VertexConsumer consumer, Matrix4f pose, Matrix3f normalMatrix,
                                   Point point, Vec3 normal, int light, int overlay,
                                   float red, float green, float blue, float alpha) {
-        consumer.vertex(pose, point.position.x, point.position.y, point.position.z)
+        consumer.vertex(pose, (float) point.position.x, (float) point.position.y, (float) point.position.z)
             .color(red, green, blue, alpha)
             .uv(point.u / TEX_W, point.v / TEX_H)
             .overlayCoords(overlay)
