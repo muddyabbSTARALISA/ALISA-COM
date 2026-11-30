@@ -46,6 +46,8 @@ public class AlisaEntity extends TamableAnimal {
     private static final String RELATIONSHIP_TAG = "AlisaRelationshipHalfPoints";
     private static final String LAST_GIFT_TAG = "AlisaLastGiftTime";
     private static final long GIFT_COOLDOWN_TICKS = 600L; // 30 секунд, чтобы отношения можно было проверять без долгого ожидания.
+    private static final double FOLLOW_SPEED = 0.34D;
+    private static final double WANDER_SPEED = 0.18D;
 
     private static final String QUEST_TYPE_TAG = "AlisaQuestType";
     private static final String QUEST_ITEM_TAG = "AlisaQuestItem";
@@ -87,7 +89,7 @@ public class AlisaEntity extends TamableAnimal {
     public static AttributeSupplier.Builder createAttributes() {
         return Mob.createMobAttributes()
             .add(Attributes.MAX_HEALTH, 24.0D)
-            .add(Attributes.MOVEMENT_SPEED, 0.23D)
+            .add(Attributes.MOVEMENT_SPEED, 0.20D)
             .add(Attributes.FOLLOW_RANGE, 28.0D);
     }
 
@@ -95,8 +97,8 @@ public class AlisaEntity extends TamableAnimal {
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new FloatGoal(this));
         this.goalSelector.addGoal(1, new SitWhenOrderedToGoal(this));
-        this.goalSelector.addGoal(2, new FollowOwnerGoal(this, 0.90D, 5.0F, 2.0F, true));
-        this.goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, 0.65D));
+        this.goalSelector.addGoal(2, new FollowOwnerGoal(this, FOLLOW_SPEED, 5.0F, 2.0F, true));
+        this.goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, WANDER_SPEED));
         this.goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 8.0F));
         this.goalSelector.addGoal(7, new RandomLookAroundGoal(this));
     }

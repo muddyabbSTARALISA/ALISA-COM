@@ -37,10 +37,13 @@ public class AlisaModel extends PlayerModel<AlisaEntity> {
     private final ModelPart rightSleeve;
     private final ModelPart leftCuff;
     private final ModelPart rightCuff;
+    private final float leftLegBaseY;
+    private final float rightLegBaseY;
 
     // Состояние spring-damper: углы и скорости вторичных частей.
-    private float hairSwing;
-    private float hairVelocity;
+    // Independent spring states for the four Blockbench hair meshes.
+    private final float[] hairAngles = new float[4];
+    private final float[] hairVelocities = new float[4];
     private float hemSwing;
     private float hemVelocity;
     private float previousBodyYaw;
@@ -60,6 +63,9 @@ public class AlisaModel extends PlayerModel<AlisaEntity> {
         this.rightSleeve = details.getChild("right_sleeve");
         this.leftCuff = details.getChild("left_cuff");
         this.rightCuff = details.getChild("right_cuff");
+        // Keep the baked pivots: sitting must not permanently shift the legs after standing up.
+        this.leftLegBaseY = this.leftLeg.y;
+        this.rightLegBaseY = this.rightLeg.y;
 
         // Компактный силуэт, близкий к исходному персонажу.
         scalePart(this.head, 1.04F, 1.04F, 1.04F);
@@ -109,6 +115,24 @@ public class AlisaModel extends PlayerModel<AlisaEntity> {
         return LayerDefinition.create(mesh, 64, 64);
     }
 
+    /** Current angle for one independently simulated Blockbench hair strand. */
+    public float getHairSwing(int strand) {
+        return strand >= 0 && strand < hairAngles.length ? hairAngles[strand] : 0.0F;
+    }
+
+    /** Returns the animated pivot that drives a Blockbench group, or null for static groups. */
+    public ModelPart getPartForGroup(String groupName) {
+        return switch (groupName) {
+            case "Head" -> this.head;
+            case "Body", "Clouth" -> this.body;
+            case "Right Arm", "Right Hand" -> this.leftArm; // Blockbench +X is Minecraft model left
+            case "Left Arm", "Left Hand" -> this.rightArm;
+            case "Right Leg" -> this.leftLeg;
+            case "Left Leg" -> this.rightLeg;
+            default -> null;
+        };
+    }
+
     private static void scalePart(ModelPart part, float x, float y, float z) {
         part.xScale *= x;
         part.yScale *= y;
@@ -130,18 +154,23 @@ public class AlisaModel extends PlayerModel<AlisaEntity> {
         copyPose(this.head, this.backHair);
         copyPose(this.head, this.hood);
         this.fringe.zRot = this.head.zRot;
-        this.leftLock.zRot = this.head.zRot + hairSwing + idle * 0.01F;
-        this.rightLock.zRot = this.head.zRot - hairSwing - idle * 0.01F;
-        this.backHair.zRot = this.head.zRot + hairSwing * 0.35F;
-        this.leftLock.xRot += hairSwing * 0.22F;
-        this.rightLock.xRot -= hairSwing * 0.22F;
-        this.backHair.xRot += hairSwing * 0.12F;
+        this.leftLock.zRot = this.head.zRot + hairAngles[0] + idle * 0.01F;
+        this.rightLock.zRot = this.head.zRot - hairAngles[1] - idle * 0.01F;
+        this.backHair.zRot = this.head.zRot + hairAngles[2] * 0.35F;
+        this.leftLock.xRot += hairAngles[0] * 0.22F;
+        this.rightLock.xRot -= hairAngles[1] * 0.22F;
+        this.backHair.xRot += hairAngles[2] * 0.12F;
+
+        // PlayerModel.setupAnim resets rotations, but not custom pivot positions. Restore
+        // the baked leg pivots every frame so a sit/stand toggle cannot leave the legs raised.
+        this.leftLeg.y = this.leftLegBaseY;
+        this.rightLeg.y = this.rightLegBaseY;
 
         if (entity.isOrderedToSit()) {
             this.leftLeg.xRot = -1.38F;
             this.rightLeg.xRot = -1.38F;
-            this.leftLeg.y = 9.0F;
-            this.rightLeg.y = 9.0F;
+            this.leftLeg.yRot = 0.08F;
+            this.rightLeg.yRot = -0.08F;
             this.leftArm.xRot = -0.22F + idle * 0.02F;
             this.rightArm.xRot = -0.22F - idle * 0.02F;
             this.body.xRot = -0.08F;
@@ -172,17 +201,32 @@ public class AlisaModel extends PlayerModel<AlisaEntity> {
         float yawDelta = Mth.wrapDegrees(bodyYaw - previousBodyYaw);
         previousBodyYaw = bodyYaw;
 
-        float hairTarget = Mth.clamp(-speed * 1.8F - yawDelta * 0.012F, -0.42F, 0.42F);
+        // Different response, damping and phase per strand prevent a rigid, synchronized sheet.
+        float movement = Mth.clamp(speed * 1.8F + limbSwingAmount * 0.12F, 0.0F, 0.48F);
+        float turn = Mth.clamp(yawDelta * 0.012F, -0.22F, 0.22F);
+        float[] targets = {
+            Mth.clamp(-movement - turn, -0.42F, 0.42F),
+            Mth.clamp(-movement * 0.72F + turn * 0.55F, -0.34F, 0.34F),
+            Mth.clamp(-movement * 0.48F - turn * 0.30F, -0.28F, 0.28F),
+            Mth.clamp(movement * 0.62F + turn * 0.85F, -0.32F, 0.32F)
+        };
+        float[] stiffness = {0.24F, 0.19F, 0.16F, 0.22F};
+        float[] damping = {0.72F, 0.77F, 0.81F, 0.74F};
+        for (int i = 0; i < hairAngles.length; i++) {
+            hairVelocities[i] += (targets[i] - hairAngles[i]) * stiffness[i];
+            hairVelocities[i] *= damping[i];
+            hairAngles[i] = Mth.clamp(hairAngles[i] + hairVelocities[i], -0.46F, 0.46F);
+        }
         float hemTarget = Mth.clamp(speed * 0.75F + limbSwingAmount * 0.10F, -0.18F, 0.22F);
-        hairVelocity += (hairTarget - hairSwing) * 0.24F;
-        hairVelocity *= 0.72F;
-        hairSwing = Mth.clamp(hairSwing + hairVelocity, -0.48F, 0.48F);
         hemVelocity += (hemTarget - hemSwing) * 0.18F;
         hemVelocity *= 0.68F;
         hemSwing = Mth.clamp(hemSwing + hemVelocity, -0.20F, 0.24F);
 
         if (entity.isOrderedToSit()) {
-            hairSwing *= 0.94F;
+            for (int i = 0; i < hairAngles.length; i++) {
+                hairAngles[i] *= 0.94F;
+                hairVelocities[i] *= 0.90F;
+            }
             hemSwing *= 0.90F;
         }
     }
@@ -202,17 +246,21 @@ public class AlisaModel extends PlayerModel<AlisaEntity> {
     @Override
     public void renderToBuffer(PoseStack poseStack, VertexConsumer buffer, int packedLight,
                                int packedOverlay, float red, float green, float blue, float alpha) {
-        super.renderToBuffer(poseStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
-        this.hood.render(poseStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
-        this.fringe.render(poseStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
-        this.leftLock.render(poseStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
-        this.rightLock.render(poseStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
-        this.backHair.render(poseStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
-        this.hoodieBody.render(poseStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
-        this.hoodieHem.render(poseStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
-        this.leftSleeve.render(poseStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
-        this.rightSleeve.render(poseStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
-        this.leftCuff.render(poseStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
-        this.rightCuff.render(poseStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
+        // Render the old player-based model only if the original Blockbench asset is
+        // unavailable. When the asset loads, the mesh renderer replaces this geometry.
+        if (!AlisaMeshModel.hasGeometry()) {
+            super.renderToBuffer(poseStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
+            this.hood.render(poseStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
+            this.fringe.render(poseStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
+            this.leftLock.render(poseStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
+            this.rightLock.render(poseStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
+            this.backHair.render(poseStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
+            this.hoodieBody.render(poseStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
+            this.hoodieHem.render(poseStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
+            this.leftSleeve.render(poseStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
+            this.rightSleeve.render(poseStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
+            this.leftCuff.render(poseStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
+            this.rightCuff.render(poseStack, buffer, packedLight, packedOverlay, red, green, blue, alpha);
+        }
     }
 }
