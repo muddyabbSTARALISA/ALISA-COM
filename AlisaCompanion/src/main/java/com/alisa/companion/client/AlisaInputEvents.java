@@ -25,9 +25,13 @@ public final class AlisaInputEvents {
             && hit.getEntity() instanceof AlisaEntity alisa && alisa.isOwnedBy(mc.player)) {
             event.setCanceled(true);
             event.setSwingHand(false);
-            targetId = alisa.getId();
-            heldTicks = 0;
-            menuOpened = false;
+            // InteractionKeyMappingTriggered may fire repeatedly while the button is held.
+            // Keep the original timer for the same target instead of restarting it each time.
+            if (targetId != alisa.getId()) {
+                targetId = alisa.getId();
+                heldTicks = 0;
+                menuOpened = false;
+            }
         }
     }
 
