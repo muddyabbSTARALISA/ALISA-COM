@@ -89,7 +89,8 @@ public class AlisaInventoryMenu extends AbstractContainerMenu {
     @Override
     public void clicked(int slotId, int button, ClickType clickType, Player player) {
         super.clicked(slotId, button, clickType, player);
-        if (clickType == ClickType.PICKUP && slotId >= 27 && slotId < 36 && alisa != null) {
+        if (slotId >= 27 && slotId < 36 && alisa != null
+            && (clickType == ClickType.PICKUP || clickType == ClickType.QUICK_MOVE)) {
             alisa.setSelectedHotbarSlot(slotId - 27);
             selectedHotbarSlot.set(slotId - 27);
         }
@@ -106,22 +107,51 @@ public class AlisaInventoryMenu extends AbstractContainerMenu {
     public void removed(Player player) {
         super.removed(player);
         alisaInventory.stopOpen(player);
+        alisaEquipment.stopOpen(player);
     }
 
     @Override
     public ItemStack quickMoveStack(Player player, int index) {
-        ItemStack empty = ItemStack.EMPTY;
-        Slot slot = this.slots.get(index);
-        if (slot == null || !slot.hasItem()) return empty;
-        ItemStack stack = slot.getItem();
-        ItemStack copy = stack.copy();
+        if (index < 0 || index >= this.slots.size()) return ItemStack.EMPTY;
+
+        Slot source = this.slots.get(index);
+        if (source == null || !source.hasItem() || !source.mayPickup(player)) return ItemStack.EMPTY;
+
+        ItemStack stack = source.getItem();
+        ItemStack original = stack.copy();
+        boolean moved = false;
+
+        // Инвентарь Алисы и экипировка -> инвентарь игрока.
         if (index < 41) {
-            if (!this.moveItemStackTo(stack, 41, this.slots.size(), true)) return empty;
-        } else if (!this.moveItemStackTo(stack, 0, 41, false)) {
-            return empty;
+            // Сначала хотбар игрока, затем основной инвентарь.
+            moved = this.moveItemStackTo(stack, 68, 77, true);
+            if (!moved) moved = this.moveItemStackTo(stack, 41, 68, true);
+        } else {
+            // При Shift-клике броня сначала пытается попасть в подходящий слот экипировки.
+            if (stack.getItem() instanceof net.minecraft.world.item.ArmorItem armor) {
+                int equipmentSlot = switch (armor.getType()) {
+                    case HELMET -> 36;
+                    case CHESTPLATE -> 37;
+                    case LEGGINGS -> 38;
+                    case BOOTS -> 39;
+                };
+                if (!this.slots.get(equipmentSlot).hasItem()
+                    && this.slots.get(equipmentSlot).mayPlace(stack)) {
+                    moved = this.moveItemStackTo(stack, equipmentSlot, equipmentSlot + 1, false);
+                }
+            }
+
+            // Остальные предметы идут сначала в хотбар Алисы, затем в основной инвентарь.
+            if (!moved) moved = this.moveItemStackTo(stack, 27, 36, false);
+            if (!moved) moved = this.moveItemStackTo(stack, 0, 27, false);
         }
-        if (stack.isEmpty()) slot.set(ItemStack.EMPTY);
-        else slot.setChanged();
-        return copy;
+
+        if (!moved) return ItemStack.EMPTY;
+        if (stack.isEmpty()) source.set(ItemStack.EMPTY);
+        else source.setChanged();
+
+        if (stack.getCount() == original.getCount()) return ItemStack.EMPTY;
+        source.onTake(player, stack);
+        return original;
     }
 }
