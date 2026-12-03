@@ -21,6 +21,7 @@ public final class AlisaInteractionEvents {
 
         event.setCanceled(true);
         if (!event.getEntity().level().isClientSide) {
+            alisa.triggerAnim("movement", "boop");
             event.getEntity().displayClientMessage(
                 Component.literal("Аля: «Эй! Ты меня заметил!»"), true);
         }
