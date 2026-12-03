@@ -43,7 +43,7 @@ public class AlisaInventoryScreen extends AbstractContainerScreen<AlisaInventory
         this.renderBackground(graphics);
         super.render(graphics, mouseX, mouseY, partialTick);
         if (menu.getAlisa() != null) {
-            int selected = menu.getAlisa().getSelectedHotbarSlot();
+            int selected = menu.getSelectedHotbarSlot();
             int x = leftPos + 90 + selected * 18;
             int y = topPos + 90;
             graphics.fill(x, y, x + 18, y + 18, 0x66F0C2D0);
