@@ -567,6 +567,11 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
 
             InteractionResult transferResult = tryStoreOrEatItem(player, held);
             if (transferResult.consumesAction()) return transferResult;
+
+            if (held.isEmpty()) {
+                player.displayClientMessage(Component.literal("Аля: «Мне приятно, что ты уделяешь мне внимание!»"), true);
+                return InteractionResult.CONSUME;
+            }
             return InteractionResult.PASS;
         }
 
