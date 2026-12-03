@@ -9,6 +9,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.ItemStack;
 
 public class AlisaInventoryMenu extends AbstractContainerMenu {
     private final Container alisaInventory;
@@ -26,25 +27,32 @@ public class AlisaInventoryMenu extends AbstractContainerMenu {
     public AlisaInventoryMenu(int id, Inventory playerInventory, AlisaEntity alisa) {
         super(ModMenuTypes.ALISA_INVENTORY.get(), id);
         this.alisa = alisa;
-        this.alisaInventory = alisa == null ? new SimpleContainer(9) : alisa.getCompanionInventory();
+        this.alisaInventory = alisa == null ? new SimpleContainer(36) : alisa.getCompanionInventory();
         this.alisaInventory.startOpen(playerInventory.player);
 
-        // Личный инвентарь Алисы: 9 ячеек.
-        for (int row = 0; row < 1; row++) {
+        // 27 ячеек основного инвентаря Алисы.
+        for (int row = 0; row < 3; row++) {
             for (int column = 0; column < 9; column++) {
-                this.addSlot(new Slot(alisaInventory, column, 91 + column * 18, 19 + row * 18));
+                this.addSlot(new Slot(alisaInventory, column + row * 9,
+                    91 + column * 18, 31 + row * 18));
             }
         }
+        // 9 ячеек хотбара Алисы.
+        for (int column = 0; column < 9; column++) {
+            this.addSlot(new Slot(alisaInventory, 27 + column,
+                91 + column * 18, 91));
+        }
 
-        // Инвентарь игрока.
+        // Инвентарь игрока: основной инвентарь и хотбар.
         for (int row = 0; row < 3; row++) {
             for (int column = 0; column < 9; column++) {
                 this.addSlot(new Slot(playerInventory, column + row * 9 + 9,
-                    91 + column * 18, 58 + row * 18));
+                    91 + column * 18, 139 + row * 18));
             }
         }
         for (int column = 0; column < 9; column++) {
-            this.addSlot(new Slot(playerInventory, column, 91 + column * 18, 116));
+            this.addSlot(new Slot(playerInventory, column,
+                91 + column * 18, 197));
         }
     }
 
@@ -64,18 +72,18 @@ public class AlisaInventoryMenu extends AbstractContainerMenu {
     }
 
     @Override
-    public net.minecraft.world.item.ItemStack quickMoveStack(Player player, int index) {
-        net.minecraft.world.item.ItemStack empty = net.minecraft.world.item.ItemStack.EMPTY;
+    public ItemStack quickMoveStack(Player player, int index) {
+        ItemStack empty = ItemStack.EMPTY;
         Slot slot = this.slots.get(index);
         if (slot == null || !slot.hasItem()) return empty;
-        net.minecraft.world.item.ItemStack stack = slot.getItem();
-        net.minecraft.world.item.ItemStack copy = stack.copy();
-        if (index < 9) {
-            if (!this.moveItemStackTo(stack, 9, this.slots.size(), true)) return empty;
-        } else if (!this.moveItemStackTo(stack, 0, 9, false)) {
+        ItemStack stack = slot.getItem();
+        ItemStack copy = stack.copy();
+        if (index < 36) {
+            if (!this.moveItemStackTo(stack, 36, this.slots.size(), true)) return empty;
+        } else if (!this.moveItemStackTo(stack, 0, 36, false)) {
             return empty;
         }
-        if (stack.isEmpty()) slot.set(net.minecraft.world.item.ItemStack.EMPTY);
+        if (stack.isEmpty()) slot.set(ItemStack.EMPTY);
         else slot.setChanged();
         return copy;
     }
