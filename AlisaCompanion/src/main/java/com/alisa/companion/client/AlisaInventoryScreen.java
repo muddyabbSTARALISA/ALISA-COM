@@ -26,13 +26,13 @@ public class AlisaInventoryScreen extends AbstractContainerScreen<AlisaInventory
 
         if (menu.getAlisa() != null) {
             InventoryScreen.renderEntityInInventoryFollowsMouse(
-                graphics, left + 18, top + 126, 48, left + 48 - mouseX, top + 70 - mouseY, menu.getAlisa());
+                graphics, left + 50, top + 238, 28, left + 50 - mouseX, top + 205 - mouseY, menu.getAlisa());
         }
     }
 
     @Override
     protected void renderLabels(GuiGraphics graphics, int mouseX, int mouseY) {
-        graphics.drawString(this.font, "АЛИСА", 20, 12, 0xFFFFFF, false);
+        graphics.drawString(this.font, "ЭКИПИРОВКА", 12, 12, 0xFFFFFF, false);
         graphics.drawString(this.font, "Основной инвентарь", 91, 12, 0xFFFFFF, false);
         graphics.drawString(this.font, "Хотбар Алисы", 91, 82, 0xFFF0C2D0, false);
         graphics.drawString(this.font, "Инвентарь игрока", 91, 120, 0xFFBDBDC7, false);
