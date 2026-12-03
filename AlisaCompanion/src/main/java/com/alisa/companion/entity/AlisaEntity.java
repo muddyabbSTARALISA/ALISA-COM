@@ -384,9 +384,22 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
             return InteractionResult.CONSUME;
         }
 
-        if (questType == QUEST_ARMOR && stack.getItem() instanceof ArmorItem) {
+        if (questType == QUEST_ARMOR && stack.getItem() instanceof ArmorItem armor) {
+            int equipmentSlot = switch (armor.getType()) {
+                case HELMET -> 0;
+                case CHESTPLATE -> 1;
+                case LEGGINGS -> 2;
+                case BOOTS -> 3;
+            };
+            if (!companionEquipment.getItem(equipmentSlot).isEmpty()) {
+                player.displayClientMessage(Component.literal("Слот для этой части брони уже занят. Сначала освободи его в инвентаре Алисы."), true);
+                return InteractionResult.CONSUME;
+            }
+            ItemStack acceptedArmor = stack.copy();
+            acceptedArmor.setCount(1);
+            companionEquipment.setItem(equipmentSlot, acceptedArmor);
             if (!player.getAbilities().instabuild) stack.shrink(1);
-            completeQuest(player, 3, "Задание выполнено! Аля получила новую броню. Награда: +1,5 очка.");
+            completeQuest(player, 3, "Задание выполнено! Аля убрала броню в экипировку. Награда: +1,5 очка.");
             return InteractionResult.CONSUME;
         }
         if (questType != QUEST_NONE && !stack.isEmpty()) {
