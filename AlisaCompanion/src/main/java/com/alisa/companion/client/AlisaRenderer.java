@@ -8,5 +8,6 @@ public class AlisaRenderer extends GeoEntityRenderer<AlisaEntity> {
     public AlisaRenderer(EntityRendererProvider.Context context) {
         super(context, new AlisaGeoModel());
         this.shadowRadius = 0.32F;
+        this.addRenderLayer(new AlisaHeldItemLayer(this));
     }
 }
