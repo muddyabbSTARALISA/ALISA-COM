@@ -465,7 +465,7 @@ public class AlisaEntity extends TamableAnimal {
                 return InteractionResult.CONSUME;
             }
             ItemStack one=held.copy(); one.setCount(1); companionEquipment.setItem(slot,one);
-            if (!player.getAbilities().instabuild) held.shrink(1);
+            held.shrink(1);
             player.displayClientMessage(Component.literal("Аля убрала броню в свой слот экипировки."),true);
             return InteractionResult.CONSUME;
         }
@@ -481,13 +481,27 @@ public class AlisaEntity extends TamableAnimal {
             player.displayClientMessage(Component.literal("Аля съела угощение."),true);
             return InteractionResult.CONSUME;
         }
-        ItemStack one=held.copy(); one.setCount(1);
-        if(!companionInventory.addItem(one).isEmpty()){
-            player.displayClientMessage(Component.literal("У Алисы нет свободного места в инвентаре."),true);
+        // Обычный ПКМ передаёт один предмет, Shift + ПКМ — всю стопку.
+        // В творческом режиме предмет также действительно переносится, а не копируется.
+        int requestedCount = player.isShiftKeyDown() ? held.getCount() : 1;
+        ItemStack transfer = held.copy();
+        transfer.setCount(requestedCount);
+        ItemStack remainder = companionInventory.addItem(transfer);
+        int acceptedCount = requestedCount - remainder.getCount();
+
+        if (acceptedCount <= 0) {
+            player.displayClientMessage(Component.literal("У Алисы нет свободного места в инвентаре."), true);
             return InteractionResult.CONSUME;
         }
-        if(!player.getAbilities().instabuild)held.shrink(1);
-        player.displayClientMessage(Component.literal("Аля убрала предмет в свой инвентарь."),true);
+
+        held.shrink(acceptedCount);
+        if (!remainder.isEmpty()) {
+            player.displayClientMessage(Component.literal("Аля забрала " + acceptedCount
+                + " предмет(ов). Остальное не поместилось и осталось у тебя."), true);
+        } else {
+            player.displayClientMessage(Component.literal(player.isShiftKeyDown()
+                ? "Аля забрала всю стопку предметов." : "Аля убрала предмет в свой инвентарь."), true);
+        }
         return InteractionResult.CONSUME;
     }
 
