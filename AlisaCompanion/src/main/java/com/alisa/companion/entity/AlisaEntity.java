@@ -95,30 +95,34 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
 
     @Override
     public void registerControllers(AnimatableManager.ControllerRegistrar controllers) {
-        controllers.add(new AnimationController<>(this, "movement", 5, state -> {
-            if (this.isSleeping()) {
-                return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.sleep"));
-            }
-            if (this.isInWaterOrBubble()) {
-                return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.swim"));
-            }
-            if (this.isPassenger()) {
-                return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.ride"));
-            }
-            if (this.isOrderedToSit()) {
-                return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.sit"));
-            }
-            if (this.isShiftKeyDown()) {
-                return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.sneak"));
-            }
-            if (state.isMoving()) {
-                return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.walk"));
-            }
-            if (!this.getSelectedHotbarItem().isEmpty()) {
-                return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.hold"));
-            }
-            return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.idle"));
-        }));
+        AnimationController<AlisaEntity> movementController =
+            new AnimationController<>(this, "movement", 5, state -> {
+                if (this.isSleeping()) {
+                    return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.sleep"));
+                }
+                if (this.isInWaterOrBubble()) {
+                    return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.swim"));
+                }
+                if (this.isPassenger()) {
+                    return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.ride"));
+                }
+                if (this.isOrderedToSit()) {
+                    return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.sit"));
+                }
+                if (this.isShiftKeyDown()) {
+                    return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.sneak"));
+                }
+                if (state.isMoving()) {
+                    return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.walk"));
+                }
+                if (!this.getSelectedHotbarItem().isEmpty()) {
+                    return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.hold"));
+                }
+                return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.idle"));
+            });
+        movementController.triggerableAnim("boop",
+            RawAnimation.begin().thenPlay("animation.alisa.attack"));
+        controllers.add(movementController);
     }
 
     @Override
