@@ -2,6 +2,7 @@ package com.alisa.companion;
 
 import com.alisa.companion.registry.ModEntities;
 import com.alisa.companion.registry.ModItems;
+import com.alisa.companion.registry.ModCreativeTabs;
 import com.alisa.companion.network.AlisaNetwork;
 import com.alisa.companion.registry.ModMenuTypes;
 import net.minecraft.resources.ResourceLocation;
@@ -24,6 +25,7 @@ public class AlisaCompanion {
         IEventBus modBus = FMLJavaModLoadingContext.get().getModEventBus();
         ModEntities.ENTITY_TYPES.register(modBus);
         ModItems.ITEMS.register(modBus);
+        ModCreativeTabs.TABS.register(modBus);
         ModMenuTypes.MENUS.register(modBus);
         AlisaNetwork.register();
         modBus.addListener(this::commonSetup);
