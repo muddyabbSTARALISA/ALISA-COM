@@ -1,6 +1,12 @@
 package com.alisa.companion.entity;
 
 import com.alisa.companion.registry.ModItems;
+import software.bernie.geckolib.animatable.GeoEntity;
+import software.bernie.geckolib.core.animatable.instance.AnimatableInstanceCache;
+import software.bernie.geckolib.core.animation.AnimatableManager;
+import software.bernie.geckolib.core.animation.AnimationController;
+import software.bernie.geckolib.core.animation.RawAnimation;
+import software.bernie.geckolib.util.GeckoLibUtil;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
@@ -43,7 +49,7 @@ import net.minecraftforge.registries.ForgeRegistries;
 import java.util.ArrayList;
 import java.util.List;
 
-public class AlisaEntity extends TamableAnimal {
+public class AlisaEntity extends TamableAnimal implements GeoEntity {
     private static final String RELATIONSHIP_TAG = "AlisaRelationshipHalfPoints";
     private static final String LAST_GIFT_TAG = "AlisaLastGiftTime";
     private static final long GIFT_COOLDOWN_TICKS = 600L; // 30 секунд, чтобы отношения можно было проверять без долгого ожидания.
@@ -80,11 +86,45 @@ public class AlisaEntity extends TamableAnimal {
     private final SimpleContainer companionEquipment = new SimpleContainer(5);
     private static final String HOTBAR_SLOT_TAG = "AlisaSelectedHotbarSlot";
     private int selectedHotbarSlot = 0;
+    private final AnimatableInstanceCache geoCache = GeckoLibUtil.createInstanceCache(this);
     private boolean teleportEnabled = true;
     private long lastFoodQuestTime = Long.MIN_VALUE;
     private long lastArmorQuestTime = Long.MIN_VALUE;
     private long lastDecorQuestTime = Long.MIN_VALUE;
     private long lastQuestOfferTime = Long.MIN_VALUE;
+
+    @Override
+    public void registerControllers(AnimatableManager.ControllerRegistrar controllers) {
+        controllers.add(new AnimationController<>(this, "movement", 5, state -> {
+            if (this.isSleeping()) {
+                return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.sleep"));
+            }
+            if (this.isInWaterOrBubble()) {
+                return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.swim"));
+            }
+            if (this.isPassenger()) {
+                return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.ride"));
+            }
+            if (this.isOrderedToSit()) {
+                return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.sit"));
+            }
+            if (this.isShiftKeyDown()) {
+                return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.sneak"));
+            }
+            if (state.isMoving()) {
+                return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.walk"));
+            }
+            if (!this.getSelectedHotbarItem().isEmpty()) {
+                return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.hold"));
+            }
+            return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.idle"));
+        }));
+    }
+
+    @Override
+    public AnimatableInstanceCache getAnimatableInstanceCache() {
+        return this.geoCache;
+    }
 
     public AlisaEntity(EntityType<? extends TamableAnimal> type, Level level) {
         super(type, level);
