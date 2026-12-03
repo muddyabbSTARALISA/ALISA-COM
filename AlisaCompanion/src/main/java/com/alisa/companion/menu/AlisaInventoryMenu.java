@@ -8,12 +8,15 @@ import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ClickType;
+import net.minecraft.world.inventory.DataSlot;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
 public class AlisaInventoryMenu extends AbstractContainerMenu {
     private final Container alisaInventory;
     private final AlisaEntity alisa;
+    private final DataSlot selectedHotbarSlot = DataSlot.standalone();
 
     public AlisaInventoryMenu(int id, Inventory playerInventory, FriendlyByteBuf buffer) {
         this(id, playerInventory, findAlisa(playerInventory, buffer.readVarInt()));
@@ -29,6 +32,8 @@ public class AlisaInventoryMenu extends AbstractContainerMenu {
         this.alisa = alisa;
         this.alisaInventory = alisa == null ? new SimpleContainer(36) : alisa.getCompanionInventory();
         this.alisaInventory.startOpen(playerInventory.player);
+        this.addDataSlot(selectedHotbarSlot);
+        if (alisa != null) selectedHotbarSlot.set(alisa.getSelectedHotbarSlot());
 
         // 27 ячеек основного инвентаря Алисы.
         for (int row = 0; row < 3; row++) {
@@ -57,6 +62,17 @@ public class AlisaInventoryMenu extends AbstractContainerMenu {
     }
 
     public AlisaEntity getAlisa() { return alisa; }
+
+    public int getSelectedHotbarSlot() { return selectedHotbarSlot.get(); }
+
+    @Override
+    public void clicked(int slotId, int button, ClickType clickType, Player player) {
+        super.clicked(slotId, button, clickType, player);
+        if (clickType == ClickType.PICKUP && slotId >= 27 && slotId < 36 && alisa != null) {
+            alisa.setSelectedHotbarSlot(slotId - 27);
+            selectedHotbarSlot.set(slotId - 27);
+        }
+    }
 
     @Override
     public boolean stillValid(Player player) {
