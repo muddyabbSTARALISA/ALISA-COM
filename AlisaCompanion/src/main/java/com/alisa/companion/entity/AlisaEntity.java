@@ -77,6 +77,7 @@ public class AlisaEntity extends TamableAnimal {
     private int questProgress = 0;
     private final List<String> questFoods = new ArrayList<>();
     private final SimpleContainer companionInventory = new SimpleContainer(36);
+    private final SimpleContainer companionEquipment = new SimpleContainer(5);
     private static final String HOTBAR_SLOT_TAG = "AlisaSelectedHotbarSlot";
     private int selectedHotbarSlot = 0;
     private boolean teleportEnabled = true;
@@ -156,6 +157,7 @@ public class AlisaEntity extends TamableAnimal {
     }
 
     public Container getCompanionInventory() { return companionInventory; }
+    public Container getCompanionEquipment() { return companionEquipment; }
 
     public int getSelectedHotbarSlot() { return selectedHotbarSlot; }
 
@@ -401,6 +403,7 @@ public class AlisaEntity extends TamableAnimal {
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
         tag.put("AlisaCompanionInventory", companionInventory.createTag());
+        tag.put("AlisaCompanionEquipment", companionEquipment.createTag());
         tag.putInt(HOTBAR_SLOT_TAG, selectedHotbarSlot);
         tag.putBoolean("AlisaTeleportEnabled", teleportEnabled);
         tag.putInt(RELATIONSHIP_TAG, relationshipHalfPoints);
@@ -426,6 +429,9 @@ public class AlisaEntity extends TamableAnimal {
         if (tag.contains("AlisaCompanionInventory", Tag.TAG_LIST)) {
             companionInventory.fromTag(tag.getList("AlisaCompanionInventory", Tag.TAG_COMPOUND));
         }
+        if (tag.contains("AlisaCompanionEquipment", Tag.TAG_LIST)) {
+            companionEquipment.fromTag(tag.getList("AlisaCompanionEquipment", Tag.TAG_COMPOUND));
+        }
         selectedHotbarSlot = tag.contains(HOTBAR_SLOT_TAG)
             ? Math.max(0, Math.min(8, tag.getInt(HOTBAR_SLOT_TAG))) : 0;
         relationshipHalfPoints = Math.max(0, Math.min(198, tag.getInt(RELATIONSHIP_TAG)));
@@ -442,6 +448,47 @@ public class AlisaEntity extends TamableAnimal {
         lastArmorQuestTime = tag.contains(LAST_ARMOR_QUEST_TAG) ? tag.getLong(LAST_ARMOR_QUEST_TAG) : Long.MIN_VALUE;
         lastDecorQuestTime = tag.contains(LAST_DECOR_QUEST_TAG) ? tag.getLong(LAST_DECOR_QUEST_TAG) : Long.MIN_VALUE;
         lastQuestOfferTime = tag.contains(LAST_QUEST_OFFER_TAG) ? tag.getLong(LAST_QUEST_OFFER_TAG) : Long.MIN_VALUE;
+    }
+
+
+    private InteractionResult tryStoreOrEatItem(Player player, ItemStack held) {
+        if (held.isEmpty()) return InteractionResult.PASS;
+        if (held.getItem() instanceof ArmorItem armor) {
+            int slot = switch (armor.getType()) {
+                case HELMET -> 0;
+                case CHESTPLATE -> 1;
+                case LEGGINGS -> 2;
+                case BOOTS -> 3;
+            };
+            if (!companionEquipment.getItem(slot).isEmpty()) {
+                player.displayClientMessage(Component.literal("Этот слот экипировки Алисы уже занят."), true);
+                return InteractionResult.CONSUME;
+            }
+            ItemStack one=held.copy(); one.setCount(1); companionEquipment.setItem(slot,one);
+            if (!player.getAbilities().instabuild) held.shrink(1);
+            player.displayClientMessage(Component.literal("Аля убрала броню в свой слот экипировки."),true);
+            return InteractionResult.CONSUME;
+        }
+        if (held.isEdible()) {
+            if (this.getHealth()>=this.getMaxHealth()) {
+                player.displayClientMessage(Component.literal("Аля сейчас не голодна."),true);
+                return InteractionResult.CONSUME;
+            }
+            net.minecraft.world.food.FoodProperties food=held.getFoodProperties(this);
+            if(food==null)return InteractionResult.PASS;
+            this.heal(Math.max(1.0F,food.getNutrition()));
+            if(!player.getAbilities().instabuild)held.shrink(1);
+            player.displayClientMessage(Component.literal("Аля съела угощение."),true);
+            return InteractionResult.CONSUME;
+        }
+        ItemStack one=held.copy(); one.setCount(1);
+        if(!companionInventory.addItem(one).isEmpty()){
+            player.displayClientMessage(Component.literal("У Алисы нет свободного места в инвентаре."),true);
+            return InteractionResult.CONSUME;
+        }
+        if(!player.getAbilities().instabuild)held.shrink(1);
+        player.displayClientMessage(Component.literal("Аля убрала предмет в свой инвентарь."),true);
+        return InteractionResult.CONSUME;
     }
 
     @Override
@@ -464,6 +511,8 @@ public class AlisaEntity extends TamableAnimal {
             InteractionResult giftResult = tryAcceptGift(player, held);
             if (giftResult.consumesAction()) return giftResult;
 
+            InteractionResult transferResult = tryStoreOrEatItem(player, held);
+            if (transferResult.consumesAction()) return transferResult;
             return InteractionResult.PASS;
         }
 
