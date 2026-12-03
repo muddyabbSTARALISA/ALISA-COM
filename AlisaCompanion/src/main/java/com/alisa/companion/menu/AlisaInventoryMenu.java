@@ -90,7 +90,7 @@ public class AlisaInventoryMenu extends AbstractContainerMenu {
     public void clicked(int slotId, int button, ClickType clickType, Player player) {
         super.clicked(slotId, button, clickType, player);
         if (slotId >= 27 && slotId < 36 && alisa != null
-            && (clickType == ClickType.PICKUP || clickType == ClickType.QUICK_MOVE)) {
+            && clickType == ClickType.PICKUP) {
             alisa.setSelectedHotbarSlot(slotId - 27);
             selectedHotbarSlot.set(slotId - 27);
         }
@@ -119,6 +119,10 @@ public class AlisaInventoryMenu extends AbstractContainerMenu {
 
         ItemStack stack = source.getItem();
         ItemStack original = stack.copy();
+        ItemStack[] hotbarBefore = new ItemStack[9];
+        if (index >= 41) {
+            for (int i = 0; i < 9; i++) hotbarBefore[i] = alisaInventory.getItem(27 + i).copy();
+        }
         boolean moved = false;
 
         // Инвентарь Алисы и экипировка -> инвентарь игрока.
@@ -147,6 +151,19 @@ public class AlisaInventoryMenu extends AbstractContainerMenu {
         }
 
         if (!moved) return ItemStack.EMPTY;
+
+        // If a player item entered Alice's hotbar, make that destination slot active.
+        // A shift-click that removes an item from Alice's hotbar must not select the now-empty slot.
+        if (index >= 41 && alisa != null) {
+            for (int i = 0; i < 9; i++) {
+                if (!ItemStack.matches(hotbarBefore[i], alisaInventory.getItem(27 + i))) {
+                    alisa.setSelectedHotbarSlot(i);
+                    selectedHotbarSlot.set(i);
+                    break;
+                }
+            }
+        }
+
         if (stack.isEmpty()) source.set(ItemStack.EMPTY);
         else source.setChanged();
 
