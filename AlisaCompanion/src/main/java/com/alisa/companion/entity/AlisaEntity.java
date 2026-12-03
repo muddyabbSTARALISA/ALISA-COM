@@ -526,18 +526,15 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
             player.displayClientMessage(Component.literal("Аля убрала броню в свой слот экипировки."),true);
             return InteractionResult.CONSUME;
         }
-        if (held.isEdible()) {
-            if (this.getHealth()>=this.getMaxHealth()) {
-                player.displayClientMessage(Component.literal("Аля сейчас не голодна."),true);
-                return InteractionResult.CONSUME;
-            }
-            net.minecraft.world.food.FoodProperties food=held.getFoodProperties(this);
-            if(food==null)return InteractionResult.PASS;
-            this.heal(Math.max(1.0F,food.getNutrition()));
-            if(!player.getAbilities().instabuild)held.shrink(1);
-            player.displayClientMessage(Component.literal("Аля съела угощение."),true);
+        if (held.isEdible() && this.getHealth() < this.getMaxHealth()) {
+            net.minecraft.world.food.FoodProperties food = held.getFoodProperties(this);
+            if (food == null) return InteractionResult.PASS;
+            this.heal(Math.max(1.0F, food.getNutrition()));
+            if (!player.getAbilities().instabuild) held.shrink(1);
+            player.displayClientMessage(Component.literal("Аля съела угощение."), true);
             return InteractionResult.CONSUME;
         }
+        // If Alice is already at full health, keep the food as an inventory item instead of rejecting it.
         // Обычный ПКМ передаёт один предмет, Shift + ПКМ — всю стопку.
         // В творческом режиме предмет также действительно переносится, а не копируется.
         int requestedCount = player.isShiftKeyDown() ? held.getCount() : 1;
