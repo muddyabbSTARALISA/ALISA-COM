@@ -76,7 +76,9 @@ public class AlisaEntity extends TamableAnimal {
     private String questItemId = "";
     private int questProgress = 0;
     private final List<String> questFoods = new ArrayList<>();
-    private final SimpleContainer companionInventory = new SimpleContainer(9);
+    private final SimpleContainer companionInventory = new SimpleContainer(36);
+    private static final String HOTBAR_SLOT_TAG = "AlisaSelectedHotbarSlot";
+    private int selectedHotbarSlot = 0;
     private boolean teleportEnabled = true;
     private long lastFoodQuestTime = Long.MIN_VALUE;
     private long lastArmorQuestTime = Long.MIN_VALUE;
@@ -154,6 +156,16 @@ public class AlisaEntity extends TamableAnimal {
     }
 
     public Container getCompanionInventory() { return companionInventory; }
+
+    public int getSelectedHotbarSlot() { return selectedHotbarSlot; }
+
+    public void setSelectedHotbarSlot(int slot) {
+        selectedHotbarSlot = Math.max(0, Math.min(8, slot));
+    }
+
+    public ItemStack getSelectedHotbarItem() {
+        return companionInventory.getItem(27 + selectedHotbarSlot);
+    }
     public boolean isTeleportEnabled() { return teleportEnabled; }
 
     public void toggleTeleport(Player player) {
@@ -389,6 +401,7 @@ public class AlisaEntity extends TamableAnimal {
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
         tag.put("AlisaCompanionInventory", companionInventory.createTag());
+        tag.putInt(HOTBAR_SLOT_TAG, selectedHotbarSlot);
         tag.putBoolean("AlisaTeleportEnabled", teleportEnabled);
         tag.putInt(RELATIONSHIP_TAG, relationshipHalfPoints);
         tag.putLong(LAST_GIFT_TAG, lastGiftGameTime);
@@ -413,6 +426,8 @@ public class AlisaEntity extends TamableAnimal {
         if (tag.contains("AlisaCompanionInventory", Tag.TAG_LIST)) {
             companionInventory.fromTag(tag.getList("AlisaCompanionInventory", Tag.TAG_COMPOUND));
         }
+        selectedHotbarSlot = tag.contains(HOTBAR_SLOT_TAG)
+            ? Math.max(0, Math.min(8, tag.getInt(HOTBAR_SLOT_TAG))) : 0;
         relationshipHalfPoints = Math.max(0, Math.min(198, tag.getInt(RELATIONSHIP_TAG)));
         lastGiftGameTime = tag.contains(LAST_GIFT_TAG) ? tag.getLong(LAST_GIFT_TAG) : Long.MIN_VALUE;
 
