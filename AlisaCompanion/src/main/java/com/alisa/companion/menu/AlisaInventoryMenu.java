@@ -15,6 +15,7 @@ import net.minecraft.world.item.ItemStack;
 
 public class AlisaInventoryMenu extends AbstractContainerMenu {
     private final Container alisaInventory;
+    private final Container alisaEquipment;
     private final AlisaEntity alisa;
     private final DataSlot selectedHotbarSlot = DataSlot.standalone();
 
@@ -31,7 +32,9 @@ public class AlisaInventoryMenu extends AbstractContainerMenu {
         super(ModMenuTypes.ALISA_INVENTORY.get(), id);
         this.alisa = alisa;
         this.alisaInventory = alisa == null ? new SimpleContainer(36) : alisa.getCompanionInventory();
+        this.alisaEquipment = alisa == null ? new SimpleContainer(5) : alisa.getCompanionEquipment();
         this.alisaInventory.startOpen(playerInventory.player);
+        this.alisaEquipment.startOpen(playerInventory.player);
         this.addDataSlot(selectedHotbarSlot);
         if (alisa != null) selectedHotbarSlot.set(alisa.getSelectedHotbarSlot());
 
@@ -46,6 +49,24 @@ public class AlisaInventoryMenu extends AbstractContainerMenu {
         for (int column = 0; column < 9; column++) {
             this.addSlot(new Slot(alisaInventory, 27 + column,
                 91 + column * 18, 91));
+        }
+
+        // Экипировка Алисы: шлем, нагрудник, поножи, ботинки и вторая рука.
+        for (int slot=0; slot<5; slot++) {
+            final int equipmentIndex=slot;
+            this.addSlot(new Slot(alisaEquipment,slot,31,31+slot*18) {
+                @Override public boolean mayPlace(ItemStack stack) {
+                    if(equipmentIndex==4)return true;
+                    if(!(stack.getItem() instanceof net.minecraft.world.item.ArmorItem armor))return false;
+                    return switch(equipmentIndex) {
+                        case 0 -> armor.getType()==net.minecraft.world.item.ArmorItem.Type.HELMET;
+                        case 1 -> armor.getType()==net.minecraft.world.item.ArmorItem.Type.CHESTPLATE;
+                        case 2 -> armor.getType()==net.minecraft.world.item.ArmorItem.Type.LEGGINGS;
+                        case 3 -> armor.getType()==net.minecraft.world.item.ArmorItem.Type.BOOTS;
+                        default -> false;
+                    };
+                }
+            });
         }
 
         // Инвентарь игрока: основной инвентарь и хотбар.
@@ -94,9 +115,9 @@ public class AlisaInventoryMenu extends AbstractContainerMenu {
         if (slot == null || !slot.hasItem()) return empty;
         ItemStack stack = slot.getItem();
         ItemStack copy = stack.copy();
-        if (index < 36) {
-            if (!this.moveItemStackTo(stack, 36, this.slots.size(), true)) return empty;
-        } else if (!this.moveItemStackTo(stack, 0, 36, false)) {
+        if (index < 41) {
+            if (!this.moveItemStackTo(stack, 41, this.slots.size(), true)) return empty;
+        } else if (!this.moveItemStackTo(stack, 0, 41, false)) {
             return empty;
         }
         if (stack.isEmpty()) slot.set(ItemStack.EMPTY);
