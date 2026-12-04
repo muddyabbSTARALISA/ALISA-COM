@@ -26,7 +26,7 @@ public class AlisaInventoryScreen extends AbstractContainerScreen<AlisaInventory
 
         if (menu.getAlisa() != null) {
             InventoryScreen.renderEntityInInventoryFollowsMouse(
-                graphics, left + 45, top + 205, 42, left + 45 - mouseX, top + 170 - mouseY, menu.getAlisa());
+                graphics, left + 45, top + 145, 42, left + 45 - mouseX, top + 110 - mouseY, menu.getAlisa());
         }
     }
 
