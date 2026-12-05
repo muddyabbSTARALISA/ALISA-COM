@@ -40,6 +40,9 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -85,6 +88,8 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     private final SimpleContainer companionInventory = new SimpleContainer(36);
     private final SimpleContainer companionEquipment = new SimpleContainer(5);
     private static final String HOTBAR_SLOT_TAG = "AlisaSelectedHotbarSlot";
+    private static final EntityDataAccessor<ItemStack> DATA_SELECTED_HOTBAR_ITEM =
+        SynchedEntityData.defineId(AlisaEntity.class, EntityDataSerializers.ITEM_STACK);
     private int selectedHotbarSlot = 0;
     private final AnimatableInstanceCache geoCache = GeckoLibUtil.createInstanceCache(this);
     private boolean teleportEnabled = true;
@@ -92,6 +97,12 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     private long lastArmorQuestTime = Long.MIN_VALUE;
     private long lastDecorQuestTime = Long.MIN_VALUE;
     private long lastQuestOfferTime = Long.MIN_VALUE;
+
+    @Override
+    protected void defineSynchedData() {
+        super.defineSynchedData();
+        this.entityData.define(DATA_SELECTED_HOTBAR_ITEM, ItemStack.EMPTY);
+    }
 
     @Override
     public void registerControllers(AnimatableManager.ControllerRegistrar controllers) {
@@ -132,6 +143,15 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
 
     public AlisaEntity(EntityType<? extends TamableAnimal> type, Level level) {
         super(type, level);
+        this.companionInventory.addListener(container -> this.syncSelectedHotbarItem());
+    }
+
+    /** Keeps the selected hotbar stack available to the client-side renderer and animations. */
+    private void syncSelectedHotbarItem() {
+        if (!this.level().isClientSide) {
+            ItemStack selected = this.companionInventory.getItem(27 + this.selectedHotbarSlot);
+            this.entityData.set(DATA_SELECTED_HOTBAR_ITEM, selected.copy());
+        }
     }
 
     public static AttributeSupplier.Builder createAttributes() {
@@ -207,10 +227,13 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
 
     public void setSelectedHotbarSlot(int slot) {
         selectedHotbarSlot = Math.max(0, Math.min(8, slot));
+        syncSelectedHotbarItem();
     }
 
     public ItemStack getSelectedHotbarItem() {
-        return companionInventory.getItem(27 + selectedHotbarSlot);
+        return this.level().isClientSide
+            ? this.entityData.get(DATA_SELECTED_HOTBAR_ITEM)
+            : this.companionInventory.getItem(27 + this.selectedHotbarSlot);
     }
     public boolean isTeleportEnabled() { return teleportEnabled; }
 
@@ -491,6 +514,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         }
         selectedHotbarSlot = tag.contains(HOTBAR_SLOT_TAG)
             ? Math.max(0, Math.min(8, tag.getInt(HOTBAR_SLOT_TAG))) : 0;
+        syncSelectedHotbarItem();
         relationshipHalfPoints = Math.max(0, Math.min(198, tag.getInt(RELATIONSHIP_TAG)));
         lastGiftGameTime = tag.contains(LAST_GIFT_TAG) ? tag.getLong(LAST_GIFT_TAG) : Long.MIN_VALUE;
 
