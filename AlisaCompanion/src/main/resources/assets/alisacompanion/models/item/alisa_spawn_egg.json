@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "alisacompanion:item/alisa_spawn_egg"
+  }
+}

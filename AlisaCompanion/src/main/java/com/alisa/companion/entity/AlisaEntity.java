@@ -1,15 +1,28 @@
 package com.alisa.companion.entity;
 
 import com.alisa.companion.registry.ModItems;
+import software.bernie.geckolib.animatable.GeoEntity;
+import software.bernie.geckolib.core.animatable.instance.AnimatableInstanceCache;
+import software.bernie.geckolib.core.animation.AnimatableManager;
+import software.bernie.geckolib.core.animation.AnimationController;
+import software.bernie.geckolib.core.animation.RawAnimation;
+import software.bernie.geckolib.util.GeckoLibUtil;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.Container;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraftforge.network.NetworkHooks;
+import net.minecraft.world.SimpleMenuProvider;
+import com.alisa.companion.menu.AlisaInventoryMenu;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.AgeableMob;
@@ -27,6 +40,9 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ArmorItem;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
@@ -36,10 +52,12 @@ import net.minecraftforge.registries.ForgeRegistries;
 import java.util.ArrayList;
 import java.util.List;
 
-public class AlisaEntity extends TamableAnimal {
+public class AlisaEntity extends TamableAnimal implements GeoEntity {
     private static final String RELATIONSHIP_TAG = "AlisaRelationshipHalfPoints";
     private static final String LAST_GIFT_TAG = "AlisaLastGiftTime";
     private static final long GIFT_COOLDOWN_TICKS = 600L; // 30 секунд, чтобы отношения можно было проверять без долгого ожидания.
+    private static final double FOLLOW_SPEED = 0.34D;
+    private static final double WANDER_SPEED = 0.18D;
 
     private static final String QUEST_TYPE_TAG = "AlisaQuestType";
     private static final String QUEST_ITEM_TAG = "AlisaQuestItem";
@@ -67,19 +85,79 @@ public class AlisaEntity extends TamableAnimal {
     private String questItemId = "";
     private int questProgress = 0;
     private final List<String> questFoods = new ArrayList<>();
+    private final SimpleContainer companionInventory = new SimpleContainer(36);
+    private final SimpleContainer companionEquipment = new SimpleContainer(5);
+    private static final String HOTBAR_SLOT_TAG = "AlisaSelectedHotbarSlot";
+    private static final EntityDataAccessor<ItemStack> DATA_SELECTED_HOTBAR_ITEM =
+        SynchedEntityData.defineId(AlisaEntity.class, EntityDataSerializers.ITEM_STACK);
+    private int selectedHotbarSlot = 0;
+    private final AnimatableInstanceCache geoCache = GeckoLibUtil.createInstanceCache(this);
+    private boolean teleportEnabled = true;
     private long lastFoodQuestTime = Long.MIN_VALUE;
     private long lastArmorQuestTime = Long.MIN_VALUE;
     private long lastDecorQuestTime = Long.MIN_VALUE;
     private long lastQuestOfferTime = Long.MIN_VALUE;
 
+    @Override
+    protected void defineSynchedData() {
+        super.defineSynchedData();
+        this.entityData.define(DATA_SELECTED_HOTBAR_ITEM, ItemStack.EMPTY);
+    }
+
+    @Override
+    public void registerControllers(AnimatableManager.ControllerRegistrar controllers) {
+        AnimationController<AlisaEntity> movementController =
+            new AnimationController<>(this, "movement", 5, state -> {
+                if (this.isSleeping()) {
+                    return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.sleep"));
+                }
+                if (this.isInWaterOrBubble()) {
+                    return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.swim"));
+                }
+                if (this.isPassenger()) {
+                    return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.ride"));
+                }
+                if (this.isOrderedToSit()) {
+                    return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.sit"));
+                }
+                if (this.isShiftKeyDown()) {
+                    return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.sneak"));
+                }
+                if (state.isMoving()) {
+                    return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.walk"));
+                }
+                if (!this.getSelectedHotbarItem().isEmpty()) {
+                    return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.hold"));
+                }
+                return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.idle"));
+            });
+        movementController.triggerableAnim("boop",
+            RawAnimation.begin().thenPlay("animation.alisa.attack"));
+        controllers.add(movementController);
+    }
+
+    @Override
+    public AnimatableInstanceCache getAnimatableInstanceCache() {
+        return this.geoCache;
+    }
+
     public AlisaEntity(EntityType<? extends TamableAnimal> type, Level level) {
         super(type, level);
+        this.companionInventory.addListener(container -> this.syncSelectedHotbarItem());
+    }
+
+    /** Keeps the selected hotbar stack available to the client-side renderer and animations. */
+    private void syncSelectedHotbarItem() {
+        if (!this.level().isClientSide) {
+            ItemStack selected = this.companionInventory.getItem(27 + this.selectedHotbarSlot);
+            this.entityData.set(DATA_SELECTED_HOTBAR_ITEM, selected.copy());
+        }
     }
 
     public static AttributeSupplier.Builder createAttributes() {
         return Mob.createMobAttributes()
             .add(Attributes.MAX_HEALTH, 24.0D)
-            .add(Attributes.MOVEMENT_SPEED, 0.30D)
+            .add(Attributes.MOVEMENT_SPEED, 0.20D)
             .add(Attributes.FOLLOW_RANGE, 28.0D);
     }
 
@@ -87,8 +165,8 @@ public class AlisaEntity extends TamableAnimal {
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new FloatGoal(this));
         this.goalSelector.addGoal(1, new SitWhenOrderedToGoal(this));
-        this.goalSelector.addGoal(2, new FollowOwnerGoal(this, 1.12D, 5.0F, 2.0F, true));
-        this.goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, 0.85D));
+        this.goalSelector.addGoal(2, new FollowOwnerGoal(this, FOLLOW_SPEED, 5.0F, 2.0F, true));
+        this.goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, WANDER_SPEED));
         this.goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 8.0F));
         this.goalSelector.addGoal(7, new RandomLookAroundGoal(this));
     }
@@ -99,6 +177,11 @@ public class AlisaEntity extends TamableAnimal {
     }
 
     @Override
+    public boolean isInvulnerableTo(DamageSource source) {
+        return true;
+    }
+
+    @Override
     public boolean isFood(ItemStack stack) {
         return false;
     }
@@ -106,10 +189,25 @@ public class AlisaEntity extends TamableAnimal {
     @Override
     public void tick() {
         super.tick();
-        if (this.level().isClientSide || !this.isTame() || this.questType != QUEST_NONE) return;
+        if (this.level().isClientSide || !this.isTame()) return;
 
         Entity owner = this.getOwner();
-        if (!(owner instanceof Player player) || this.distanceToSqr(player) > 64.0D) return;
+        if (!(owner instanceof Player player)) return;
+
+        // Если Аля сильно отстала, она пытается безопасно переместиться рядом с владельцем.
+        // Закреплённую Алю не телепортируем.
+        if (teleportEnabled && !this.isOrderedToSit() && this.distanceToSqr(player) > 144.0D) {
+            for (int attempt = 0; attempt < 8; attempt++) {
+                double offsetX = (this.random.nextDouble() - 0.5D) * 4.0D;
+                double offsetZ = (this.random.nextDouble() - 0.5D) * 4.0D;
+                if (this.randomTeleport(player.getX() + offsetX, player.getY(),
+                    player.getZ() + offsetZ, true)) {
+                    break;
+                }
+            }
+        }
+
+        if (this.questType != QUEST_NONE || this.distanceToSqr(player) > 64.0D) return;
 
         long now = this.level().getGameTime();
         if (lastQuestOfferTime == Long.MIN_VALUE) {
@@ -120,6 +218,57 @@ public class AlisaEntity extends TamableAnimal {
             lastQuestOfferTime = now;
             startQuest(player, false);
         }
+    }
+
+    public Container getCompanionInventory() { return companionInventory; }
+    public Container getCompanionEquipment() { return companionEquipment; }
+
+    public int getSelectedHotbarSlot() { return selectedHotbarSlot; }
+
+    public void setSelectedHotbarSlot(int slot) {
+        selectedHotbarSlot = Math.max(0, Math.min(8, slot));
+        syncSelectedHotbarItem();
+    }
+
+    public ItemStack getSelectedHotbarItem() {
+        return this.level().isClientSide
+            ? this.entityData.get(DATA_SELECTED_HOTBAR_ITEM)
+            : this.companionInventory.getItem(27 + this.selectedHotbarSlot);
+    }
+    public boolean isTeleportEnabled() { return teleportEnabled; }
+
+    public void toggleTeleport(Player player) {
+        teleportEnabled = !teleportEnabled;
+        player.displayClientMessage(Component.literal("Автотелепортация Алисы: "
+            + (teleportEnabled ? "включена" : "выключена") + "."), false);
+    }
+
+    public void openCompanionInventory(ServerPlayer player) {
+        NetworkHooks.openScreen(player, new SimpleMenuProvider(
+            (id, inventory, owner) -> new AlisaInventoryMenu(id, inventory, this),
+            Component.literal("Инвентарь Алисы")), buffer -> buffer.writeVarInt(this.getId()));
+    }
+
+    public void sendRelationshipStatus(Player player) {
+        player.displayClientMessage(Component.literal("Отношения с Алей: " + getRelationshipPoints()
+            + "/99 — " + getRelationshipStatus()), false);
+    }
+
+    public void requestQuestFromMenu(Player player) {
+        if (questType == QUEST_NONE) startQuest(player, true);
+        else showQuestStatus(player);
+    }
+
+    public void sendDialogGreeting(Player player) {
+        player.displayClientMessage(Component.literal("Аля: «Я здесь. Что будем делать?»"), false);
+    }
+
+    public void toggleStayHere(Player player) {
+        boolean stayHere = !this.isOrderedToSit();
+        this.setOrderedToSit(stayHere);
+        this.navigation.stop();
+        player.displayClientMessage(Component.literal(stayHere
+            ? "Аля останется здесь." : "Аля снова будет следовать за тобой."), false);
     }
 
     public double getRelationshipPoints() {
@@ -262,9 +411,22 @@ public class AlisaEntity extends TamableAnimal {
             return InteractionResult.CONSUME;
         }
 
-        if (questType == QUEST_ARMOR && stack.getItem() instanceof ArmorItem) {
+        if (questType == QUEST_ARMOR && stack.getItem() instanceof ArmorItem armor) {
+            int equipmentSlot = switch (armor.getType()) {
+                case HELMET -> 0;
+                case CHESTPLATE -> 1;
+                case LEGGINGS -> 2;
+                case BOOTS -> 3;
+            };
+            if (!companionEquipment.getItem(equipmentSlot).isEmpty()) {
+                player.displayClientMessage(Component.literal("Слот для этой части брони уже занят. Сначала освободи его в инвентаре Алисы."), true);
+                return InteractionResult.CONSUME;
+            }
+            ItemStack acceptedArmor = stack.copy();
+            acceptedArmor.setCount(1);
+            companionEquipment.setItem(equipmentSlot, acceptedArmor);
             if (!player.getAbilities().instabuild) stack.shrink(1);
-            completeQuest(player, 3, "Задание выполнено! Аля получила новую броню. Награда: +1,5 очка.");
+            completeQuest(player, 3, "Задание выполнено! Аля убрала броню в экипировку. Награда: +1,5 очка.");
             return InteractionResult.CONSUME;
         }
         if (questType != QUEST_NONE && !stack.isEmpty()) {
@@ -320,6 +482,10 @@ public class AlisaEntity extends TamableAnimal {
     @Override
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
+        tag.put("AlisaCompanionInventory", companionInventory.createTag());
+        tag.put("AlisaCompanionEquipment", companionEquipment.createTag());
+        tag.putInt(HOTBAR_SLOT_TAG, selectedHotbarSlot);
+        tag.putBoolean("AlisaTeleportEnabled", teleportEnabled);
         tag.putInt(RELATIONSHIP_TAG, relationshipHalfPoints);
         tag.putLong(LAST_GIFT_TAG, lastGiftGameTime);
         tag.putInt(QUEST_TYPE_TAG, questType);
@@ -339,6 +505,16 @@ public class AlisaEntity extends TamableAnimal {
     @Override
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
+        teleportEnabled = !tag.contains("AlisaTeleportEnabled") || tag.getBoolean("AlisaTeleportEnabled");
+        if (tag.contains("AlisaCompanionInventory", Tag.TAG_LIST)) {
+            companionInventory.fromTag(tag.getList("AlisaCompanionInventory", Tag.TAG_COMPOUND));
+        }
+        if (tag.contains("AlisaCompanionEquipment", Tag.TAG_LIST)) {
+            companionEquipment.fromTag(tag.getList("AlisaCompanionEquipment", Tag.TAG_COMPOUND));
+        }
+        selectedHotbarSlot = tag.contains(HOTBAR_SLOT_TAG)
+            ? Math.max(0, Math.min(8, tag.getInt(HOTBAR_SLOT_TAG))) : 0;
+        syncSelectedHotbarItem();
         relationshipHalfPoints = Math.max(0, Math.min(198, tag.getInt(RELATIONSHIP_TAG)));
         lastGiftGameTime = tag.contains(LAST_GIFT_TAG) ? tag.getLong(LAST_GIFT_TAG) : Long.MIN_VALUE;
 
@@ -353,6 +529,58 @@ public class AlisaEntity extends TamableAnimal {
         lastArmorQuestTime = tag.contains(LAST_ARMOR_QUEST_TAG) ? tag.getLong(LAST_ARMOR_QUEST_TAG) : Long.MIN_VALUE;
         lastDecorQuestTime = tag.contains(LAST_DECOR_QUEST_TAG) ? tag.getLong(LAST_DECOR_QUEST_TAG) : Long.MIN_VALUE;
         lastQuestOfferTime = tag.contains(LAST_QUEST_OFFER_TAG) ? tag.getLong(LAST_QUEST_OFFER_TAG) : Long.MIN_VALUE;
+    }
+
+
+    private InteractionResult tryStoreOrEatItem(Player player, ItemStack held) {
+        if (held.isEmpty()) return InteractionResult.PASS;
+        if (held.getItem() instanceof ArmorItem armor) {
+            int slot = switch (armor.getType()) {
+                case HELMET -> 0;
+                case CHESTPLATE -> 1;
+                case LEGGINGS -> 2;
+                case BOOTS -> 3;
+            };
+            if (!companionEquipment.getItem(slot).isEmpty()) {
+                player.displayClientMessage(Component.literal("Этот слот экипировки Алисы уже занят."), true);
+                return InteractionResult.CONSUME;
+            }
+            ItemStack one=held.copy(); one.setCount(1); companionEquipment.setItem(slot,one);
+            held.shrink(1);
+            player.displayClientMessage(Component.literal("Аля убрала броню в свой слот экипировки."),true);
+            return InteractionResult.CONSUME;
+        }
+        if (held.isEdible() && this.getHealth() < this.getMaxHealth()) {
+            net.minecraft.world.food.FoodProperties food = held.getFoodProperties(this);
+            if (food == null) return InteractionResult.PASS;
+            this.heal(Math.max(1.0F, food.getNutrition()));
+            if (!player.getAbilities().instabuild) held.shrink(1);
+            player.displayClientMessage(Component.literal("Аля съела угощение."), true);
+            return InteractionResult.CONSUME;
+        }
+        // If Alice is already at full health, keep the food as an inventory item instead of rejecting it.
+        // Обычный ПКМ передаёт один предмет, Shift + ПКМ — всю стопку.
+        // В творческом режиме предмет также действительно переносится, а не копируется.
+        int requestedCount = player.isShiftKeyDown() ? held.getCount() : 1;
+        ItemStack transfer = held.copy();
+        transfer.setCount(requestedCount);
+        ItemStack remainder = companionInventory.addItem(transfer);
+        int acceptedCount = requestedCount - remainder.getCount();
+
+        if (acceptedCount <= 0) {
+            player.displayClientMessage(Component.literal("У Алисы нет свободного места в инвентаре."), true);
+            return InteractionResult.CONSUME;
+        }
+
+        held.shrink(acceptedCount);
+        if (!remainder.isEmpty()) {
+            player.displayClientMessage(Component.literal("Аля забрала " + acceptedCount
+                + " предмет(ов). Остальное не поместилось и осталось у тебя."), true);
+        } else {
+            player.displayClientMessage(Component.literal(player.isShiftKeyDown()
+                ? "Аля забрала всю стопку предметов." : "Аля убрала предмет в свой инвентарь."), true);
+        }
+        return InteractionResult.CONSUME;
     }
 
     @Override
@@ -375,11 +603,14 @@ public class AlisaEntity extends TamableAnimal {
             InteractionResult giftResult = tryAcceptGift(player, held);
             if (giftResult.consumesAction()) return giftResult;
 
-            this.setOrderedToSit(!this.isOrderedToSit());
-            this.navigation.stop();
-            player.displayClientMessage(Component.literal(this.isOrderedToSit()
-                ? "Аля присела отдохнуть." : "Аля готова идти с тобой!"), true);
-            return InteractionResult.CONSUME;
+            InteractionResult transferResult = tryStoreOrEatItem(player, held);
+            if (transferResult.consumesAction()) return transferResult;
+
+            if (held.isEmpty()) {
+                player.displayClientMessage(Component.literal("Аля: «Мне приятно, что ты уделяешь мне внимание!»"), true);
+                return InteractionResult.CONSUME;
+            }
+            return InteractionResult.PASS;
         }
 
         if (!this.isTame() && (held.is(Items.COOKIE) || held.is(Items.SWEET_BERRIES)
