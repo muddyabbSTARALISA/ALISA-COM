@@ -9,6 +9,7 @@ import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.CraftingContainer;
+import net.minecraft.world.inventory.CraftingMenu;
 import net.minecraft.world.inventory.ResultContainer;
 import net.minecraft.world.inventory.ResultSlot;
 import net.minecraft.world.inventory.Slot;
@@ -99,7 +100,7 @@ public class AlisaInventoryMenu extends AbstractContainerMenu {
     public void slotsChanged(Container container) {
         super.slotsChanged(container);
         if (container == craftSlots) {
-            slotChangedCraftingGrid(player.level(), player, craftSlots, resultSlots);
+            CraftingMenu.slotChangedCraftingGrid(player.level(), player, craftSlots, resultSlots);
         }
     }
 
