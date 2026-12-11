@@ -11,7 +11,6 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.Container;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.NetworkHooks;
@@ -85,8 +84,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     private String questItemId = "";
     private int questProgress = 0;
     private final List<String> questFoods = new ArrayList<>();
-    private final SimpleContainer companionInventory = new SimpleContainer(36);
-    private final SimpleContainer companionEquipment = new SimpleContainer(5);
+    private final AlisaInventory companionInventory = new AlisaInventory();
     private static final String HOTBAR_SLOT_TAG = "AlisaSelectedHotbarSlot";
     private static final EntityDataAccessor<ItemStack> DATA_SELECTED_HOTBAR_ITEM =
         SynchedEntityData.defineId(AlisaEntity.class, EntityDataSerializers.ITEM_STACK);
@@ -143,7 +141,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
 
     public AlisaEntity(EntityType<? extends TamableAnimal> type, Level level) {
         super(type, level);
-        this.companionInventory.addListener(container -> this.syncSelectedHotbarItem());
+        this.companionInventory.setChangeListener(this::syncSelectedHotbarItem);
     }
 
     /** Keeps the selected hotbar stack available to the client-side renderer and animations. */
@@ -221,7 +219,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     }
 
     public Container getCompanionInventory() { return companionInventory; }
-    public Container getCompanionEquipment() { return companionEquipment; }
+    public Container getCompanionEquipment() { return companionInventory; }
 
     public int getSelectedHotbarSlot() { return selectedHotbarSlot; }
 
@@ -418,13 +416,13 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
                 case LEGGINGS -> 2;
                 case BOOTS -> 3;
             };
-            if (!companionEquipment.getItem(equipmentSlot).isEmpty()) {
+            if (!companionInventory.getItem(36 + equipmentSlot).isEmpty()) {
                 player.displayClientMessage(Component.literal("Слот для этой части брони уже занят. Сначала освободи его в инвентаре Алисы."), true);
                 return InteractionResult.CONSUME;
             }
             ItemStack acceptedArmor = stack.copy();
             acceptedArmor.setCount(1);
-            companionEquipment.setItem(equipmentSlot, acceptedArmor);
+            companionInventory.setItem(36 + equipmentSlot, acceptedArmor);
             if (!player.getAbilities().instabuild) stack.shrink(1);
             completeQuest(player, 3, "Задание выполнено! Аля убрала броню в экипировку. Награда: +1,5 очка.");
             return InteractionResult.CONSUME;
@@ -482,8 +480,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     @Override
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
-        tag.put("AlisaCompanionInventory", companionInventory.createTag());
-        tag.put("AlisaCompanionEquipment", companionEquipment.createTag());
+        tag.put("AlisaInventoryV1", companionInventory.createTag());
         tag.putInt(HOTBAR_SLOT_TAG, selectedHotbarSlot);
         tag.putBoolean("AlisaTeleportEnabled", teleportEnabled);
         tag.putInt(RELATIONSHIP_TAG, relationshipHalfPoints);
@@ -506,11 +503,9 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
         teleportEnabled = !tag.contains("AlisaTeleportEnabled") || tag.getBoolean("AlisaTeleportEnabled");
-        if (tag.contains("AlisaCompanionInventory", Tag.TAG_LIST)) {
-            companionInventory.fromTag(tag.getList("AlisaCompanionInventory", Tag.TAG_COMPOUND));
-        }
-        if (tag.contains("AlisaCompanionEquipment", Tag.TAG_LIST)) {
-            companionEquipment.fromTag(tag.getList("AlisaCompanionEquipment", Tag.TAG_COMPOUND));
+        // Old test inventory data is intentionally discarded; load only the new storage.
+        if (tag.contains("AlisaInventoryV1", Tag.TAG_LIST)) {
+            companionInventory.fromTag(tag.getList("AlisaInventoryV1", Tag.TAG_COMPOUND));
         }
         selectedHotbarSlot = tag.contains(HOTBAR_SLOT_TAG)
             ? Math.max(0, Math.min(8, tag.getInt(HOTBAR_SLOT_TAG))) : 0;
@@ -541,11 +536,11 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
                 case LEGGINGS -> 2;
                 case BOOTS -> 3;
             };
-            if (!companionEquipment.getItem(slot).isEmpty()) {
+            if (!companionInventory.getItem(36 + slot).isEmpty()) {
                 player.displayClientMessage(Component.literal("Этот слот экипировки Алисы уже занят."), true);
                 return InteractionResult.CONSUME;
             }
-            ItemStack one=held.copy(); one.setCount(1); companionEquipment.setItem(slot,one);
+            ItemStack one=held.copy(); one.setCount(1); companionInventory.setItem(36 + slot,one);
             held.shrink(1);
             player.displayClientMessage(Component.literal("Аля убрала броню в свой слот экипировки."),true);
             return InteractionResult.CONSUME;
