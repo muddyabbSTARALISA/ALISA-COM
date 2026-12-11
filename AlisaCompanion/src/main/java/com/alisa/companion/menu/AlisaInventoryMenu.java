@@ -15,7 +15,6 @@ import net.minecraft.world.item.ItemStack;
 
 public class AlisaInventoryMenu extends AbstractContainerMenu {
     private final Container alisaInventory;
-    private final Container alisaEquipment;
     private final AlisaEntity alisa;
     private final DataSlot selectedHotbarSlot = DataSlot.standalone();
 
@@ -31,10 +30,8 @@ public class AlisaInventoryMenu extends AbstractContainerMenu {
     public AlisaInventoryMenu(int id, Inventory playerInventory, AlisaEntity alisa) {
         super(ModMenuTypes.ALISA_INVENTORY.get(), id);
         this.alisa = alisa;
-        this.alisaInventory = alisa == null ? new SimpleContainer(36) : alisa.getCompanionInventory();
-        this.alisaEquipment = alisa == null ? new SimpleContainer(5) : alisa.getCompanionEquipment();
+        this.alisaInventory = alisa == null ? new SimpleContainer(41) : alisa.getCompanionInventory();
         this.alisaInventory.startOpen(playerInventory.player);
-        this.alisaEquipment.startOpen(playerInventory.player);
         this.addDataSlot(selectedHotbarSlot);
         if (alisa != null) selectedHotbarSlot.set(alisa.getSelectedHotbarSlot());
 
@@ -54,7 +51,7 @@ public class AlisaInventoryMenu extends AbstractContainerMenu {
         // Экипировка Алисы: шлем, нагрудник, поножи, ботинки и вторая рука.
         for (int slot=0; slot<5; slot++) {
             final int equipmentIndex=slot;
-            this.addSlot(new Slot(alisaEquipment,slot,31,31+slot*18) {
+            this.addSlot(new Slot(alisaInventory,36+slot,31,31+slot*18) {
                 @Override public boolean mayPlace(ItemStack stack) {
                     if(equipmentIndex==4)return true;
                     if(!(stack.getItem() instanceof net.minecraft.world.item.ArmorItem armor))return false;
@@ -107,7 +104,6 @@ public class AlisaInventoryMenu extends AbstractContainerMenu {
     public void removed(Player player) {
         super.removed(player);
         alisaInventory.stopOpen(player);
-        alisaEquipment.stopOpen(player);
     }
 
     @Override
