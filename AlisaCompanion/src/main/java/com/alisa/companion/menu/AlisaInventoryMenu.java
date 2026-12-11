@@ -100,7 +100,7 @@ public class AlisaInventoryMenu extends AbstractContainerMenu {
     public void slotsChanged(Container container) {
         super.slotsChanged(container);
         if (container == craftSlots) {
-            CraftingMenu.slotChangedCraftingGrid(player.level(), player, craftSlots, resultSlots);
+            CraftingMenu.slotChangedCraftingGrid(this, player.level(), player, craftSlots, resultSlots);
         }
     }
 
