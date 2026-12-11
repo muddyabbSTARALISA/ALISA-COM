@@ -86,7 +86,7 @@ public class AlisaInventoryScreen extends AbstractContainerScreen<AlisaInventory
 
         int selected = menu.getSelectedHotbarSlot();
         int x = leftPos + 27 + (selected % 9) * 18;
-        int y = topPos + 84 + (selected / 9) * 18;
+        int y = topPos + 84 + 3 * 18;
         graphics.renderOutline(x, y, 18, 18, 0xFFB7B7C0);
 
         this.renderTooltip(graphics, mouseX, mouseY);
