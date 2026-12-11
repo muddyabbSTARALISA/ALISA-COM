@@ -140,10 +140,9 @@ public class AlisaInventoryMenu extends AbstractContainerMenu {
         boolean moved = false;
 
         // Результат крафта и сетка крафта отправляются в инвентарь игрока.
-        if (index == 45) {
+        if (index == 41) {
             moved = moveItemStackTo(stack, 46, 82, true);
-            source.onTake(player, stack);
-        } else if (index >= 41 && index <= 44) {
+        } else if (index >= 42 && index <= 45) {
             moved = moveItemStackTo(stack, 46, 82, true);
         } else if (index <= 40) {
             moved = moveItemStackTo(stack, 46, 82, true);
@@ -165,10 +164,11 @@ public class AlisaInventoryMenu extends AbstractContainerMenu {
         }
 
         if (!moved) return ItemStack.EMPTY;
+        if (index == 41) source.onTake(player, stack);
         if (stack.isEmpty()) source.set(ItemStack.EMPTY);
         else source.setChanged();
         if (stack.getCount() == original.getCount()) return ItemStack.EMPTY;
-        if (index != 45) source.onTake(player, stack);
+        if (index != 41) source.onTake(player, stack);
         return original;
     }
 }
