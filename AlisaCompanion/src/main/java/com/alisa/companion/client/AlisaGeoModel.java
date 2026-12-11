@@ -8,12 +8,12 @@ import software.bernie.geckolib.model.GeoModel;
 public class AlisaGeoModel extends GeoModel<AlisaEntity> {
     @Override
     public ResourceLocation getModelResource(AlisaEntity animatable) {
-        return AlisaCompanion.id("geo/alisa_v33.geo.json");
+        return AlisaCompanion.id("geo/alisa.geo.json");
     }
 
     @Override
     public ResourceLocation getTextureResource(AlisaEntity animatable) {
-        return AlisaCompanion.id("textures/entity/alisa_v33.png");
+        return AlisaCompanion.id("textures/entity/alisa.png");
     }
 
     @Override
