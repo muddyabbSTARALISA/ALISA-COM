@@ -1,0 +1,210 @@
+package com.alisa.companion.client;
+
+import com.alisa.companion.AlisaCompanion;
+import com.alisa.companion.entity.AlisaEntity;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.RenderLevelStageEvent;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import org.joml.Matrix4f;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Temporary client-side vision prototype for testing Alisa's forward view. */
+@Mod.EventBusSubscriber(modid = AlisaCompanion.MOD_ID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.FORGE)
+public final class AlisaVisionDebug {
+    private static final double RANGE = 16.0D;
+    private static final double HALF_ANGLE_COS = Math.cos(Math.toRadians(60.0D));
+    private static final int SCAN_INTERVAL = 10;
+    private static final int REPORT_INTERVAL = 40;
+
+    private static final List<AABB> BLOCK_FRAMES = new ArrayList<>();
+    private static final List<AABB> ENTITY_FRAMES = new ArrayList<>();
+    private static Vec3 fieldOrigin;
+    private static Vec3 fieldForward;
+    private static Vec3 fieldRight;
+    private static int scanTicker;
+    private static int reportTicker;
+
+    private AlisaVisionDebug() { }
+
+    @SubscribeEvent
+    public static void onClientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null) {
+            clear();
+            return;
+        }
+        if (++scanTicker < SCAN_INTERVAL) return;
+        scanTicker = 0;
+
+        AlisaEntity alisa = mc.level.getEntitiesOfClass(AlisaEntity.class,
+                mc.player.getBoundingBox().inflate(64.0D),
+                candidate -> candidate.isAlive() && candidate.isTame())
+            .stream().min((a, b) -> Double.compare(a.distanceToSqr(mc.player), b.distanceToSqr(mc.player)))
+            .orElse(null);
+
+        if (alisa == null) {
+            clear();
+            return;
+        }
+
+        Vec3 eye = alisa.getEyePosition();
+        Vec3 forward = alisa.getViewVector(1.0F).normalize();
+        Vec3 right = new Vec3(-forward.z, 0.0D, forward.x);
+        if (right.lengthSqr() < 1.0E-5D) right = new Vec3(1.0D, 0.0D, 0.0D);
+        right = right.normalize();
+        fieldOrigin = eye;
+        fieldForward = forward;
+        fieldRight = right;
+
+        BLOCK_FRAMES.clear();
+        ENTITY_FRAMES.clear();
+        Map<String, Integer> blockCounts = new LinkedHashMap<>();
+        Map<String, Integer> entityCounts = new LinkedHashMap<>();
+
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        int minX = BlockPos.floor(eye.x - RANGE), maxX = BlockPos.floor(eye.x + RANGE);
+        int minY = BlockPos.floor(eye.y - RANGE), maxY = BlockPos.floor(eye.y + RANGE);
+        int minZ = BlockPos.floor(eye.z - RANGE), maxZ = BlockPos.floor(eye.z + RANGE);
+
+        for (int x = minX; x <= maxX; x++) {
+            for (int y = minY; y <= maxY; y++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    cursor.set(x, y, z);
+                    BlockState state = mc.level.getBlockState(cursor);
+                    if (state.isAir()) continue;
+                    Vec3 center = Vec3.atCenterOf(cursor);
+                    Vec3 delta = center.subtract(eye);
+                    double distanceSqr = delta.lengthSqr();
+                    if (distanceSqr < 0.01D || distanceSqr > RANGE * RANGE) continue;
+                    if (delta.normalize().dot(forward) < HALF_ANGLE_COS) continue;
+
+                    BlockHitResult hit = mc.level.clip(new ClipContext(eye, center,
+                        ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, alisa));
+                    if (hit.getType() == HitResult.Type.BLOCK
+                        && hit.getBlockPos().distSqr(cursor) > 0.01D) continue;
+
+                    String name = state.getBlock().getName().getString();
+                    blockCounts.merge(name, 1, Integer::sum);
+                    AABB shape = state.getShape(mc.level, cursor).bounds();
+                    if (!shape.isEmpty()) BLOCK_FRAMES.add(shape.move(cursor));
+                }
+            }
+        }
+
+        for (Entity entity : mc.level.getEntities(alisa, alisa.getBoundingBox().inflate(RANGE),
+                candidate -> candidate != mc.player && candidate.isAlive()
+                    && candidate instanceof LivingEntity && !(candidate instanceof AlisaEntity))) {
+            Vec3 delta = entity.getBoundingBox().getCenter().subtract(eye);
+            if (delta.lengthSqr() > RANGE * RANGE || delta.lengthSqr() < 0.01D) continue;
+            if (delta.normalize().dot(forward) < HALF_ANGLE_COS) continue;
+            if (!alisa.hasLineOfSight(entity)) continue;
+            String name = entity.getType().getDescription().getString();
+            entityCounts.merge(name, 1, Integer::sum);
+            ENTITY_FRAMES.add(entity.getBoundingBox().inflate(0.04D));
+        }
+
+        if (++reportTicker >= REPORT_INTERVAL) {
+            reportTicker = 0;
+            mc.player.displayClientMessage(Component.literal(buildReport(blockCounts, entityCounts)), false);
+        }
+    }
+
+    private static String buildReport(Map<String, Integer> blocks, Map<String, Integer> entities) {
+        StringBuilder out = new StringBuilder("[ALISA VISION] Радиус 16 | сектор 120°\nБЛОКИ: ");
+        if (blocks.isEmpty()) out.append("ничего");
+        else appendCounts(out, blocks);
+        out.append("\nМОБЫ: ");
+        if (entities.isEmpty()) out.append("никого");
+        else appendCounts(out, entities);
+        out.append("\nВсего: ").append(blocks.values().stream().mapToInt(Integer::intValue).sum()
+            + entities.values().stream().mapToInt(Integer::intValue).sum());
+        return out.toString();
+    }
+
+    private static void appendCounts(StringBuilder out, Map<String, Integer> counts) {
+        boolean first = true;
+        for (Map.Entry<String, Integer> entry : counts.entrySet()) {
+            if (!first) out.append(", ");
+            out.append(entry.getKey()).append(" ×").append(entry.getValue());
+            first = false;
+        }
+    }
+
+    @SubscribeEvent
+    public static void onRenderLevel(RenderLevelStageEvent event) {
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES || fieldOrigin == null) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null) return;
+
+        Vec3 camera = event.getCamera().getPosition();
+        PoseStack pose = event.getPoseStack();
+        pose.pushPose();
+        pose.translate(-camera.x, -camera.y, -camera.z);
+        VertexConsumer lines = mc.renderBuffers().bufferSource().getBuffer(RenderType.lines());
+        Matrix4f matrix = pose.last().pose();
+
+        for (AABB box : BLOCK_FRAMES) {
+            LevelRenderer.renderLineBox(pose, lines, box, 0.2F, 0.85F, 1.0F, 0.85F);
+        }
+        for (AABB box : ENTITY_FRAMES) {
+            LevelRenderer.renderLineBox(pose, lines, box, 1.0F, 0.25F, 0.25F, 1.0F);
+        }
+
+        // Yellow lines show the two edges and the far arc of the 120-degree view sector.
+        Vec3 farCenter = fieldOrigin.add(fieldForward.scale(RANGE));
+        double halfWidth = Math.tan(Math.toRadians(60.0D)) * RANGE;
+        Vec3 left = farCenter.add(fieldRight.scale(-halfWidth));
+        Vec3 right = farCenter.add(fieldRight.scale(halfWidth));
+        line(lines, matrix, fieldOrigin, left);
+        line(lines, matrix, fieldOrigin, right);
+        Vec3 previous = null;
+        for (int i = 0; i <= 24; i++) {
+            double angle = Math.toRadians(-60.0D + i * 5.0D);
+            Vec3 point = fieldOrigin.add(fieldForward.scale(RANGE * Math.cos(angle)))
+                .add(fieldRight.scale(RANGE * Math.sin(angle)));
+            if (previous != null) line(lines, matrix, previous, point);
+            previous = point;
+        }
+
+        mc.renderBuffers().bufferSource().endBatch(RenderType.lines());
+        pose.popPose();
+    }
+
+    private static void line(VertexConsumer consumer, Matrix4f matrix, Vec3 a, Vec3 b) {
+        consumer.vertex(matrix, (float) a.x, (float) a.y, (float) a.z)
+            .color(1.0F, 0.85F, 0.15F, 1.0F).endVertex();
+        consumer.vertex(matrix, (float) b.x, (float) b.y, (float) b.z)
+            .color(1.0F, 0.85F, 0.15F, 1.0F).endVertex();
+    }
+
+    private static void clear() {
+        BLOCK_FRAMES.clear();
+        ENTITY_FRAMES.clear();
+        fieldOrigin = null;
+        fieldForward = null;
+        fieldRight = null;
+        reportTicker = 0;
+    }
+}
