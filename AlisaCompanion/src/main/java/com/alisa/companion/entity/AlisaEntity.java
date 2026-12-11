@@ -88,6 +88,8 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     private static final String HOTBAR_SLOT_TAG = "AlisaSelectedHotbarSlot";
     private static final EntityDataAccessor<ItemStack> DATA_SELECTED_HOTBAR_ITEM =
         SynchedEntityData.defineId(AlisaEntity.class, EntityDataSerializers.ITEM_STACK);
+    private static final EntityDataAccessor<ItemStack> DATA_OFFHAND_ITEM =
+        SynchedEntityData.defineId(AlisaEntity.class, EntityDataSerializers.ITEM_STACK);
     private int selectedHotbarSlot = 0;
     private final AnimatableInstanceCache geoCache = GeckoLibUtil.createInstanceCache(this);
     private boolean teleportEnabled = true;
@@ -100,6 +102,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     protected void defineSynchedData() {
         super.defineSynchedData();
         this.entityData.define(DATA_SELECTED_HOTBAR_ITEM, ItemStack.EMPTY);
+        this.entityData.define(DATA_OFFHAND_ITEM, ItemStack.EMPTY);
     }
 
     @Override
@@ -149,6 +152,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         if (!this.level().isClientSide) {
             ItemStack selected = this.companionInventory.getItem(27 + this.selectedHotbarSlot);
             this.entityData.set(DATA_SELECTED_HOTBAR_ITEM, selected.copy());
+            this.entityData.set(DATA_OFFHAND_ITEM, this.companionInventory.getItem(AlisaInventory.OFFHAND_SLOT).copy());
         }
     }
 
@@ -232,6 +236,12 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         return this.level().isClientSide
             ? this.entityData.get(DATA_SELECTED_HOTBAR_ITEM)
             : this.companionInventory.getItem(27 + this.selectedHotbarSlot);
+    }
+
+    public ItemStack getOffhandItem() {
+        return this.level().isClientSide
+            ? this.entityData.get(DATA_OFFHAND_ITEM)
+            : this.companionInventory.getItem(AlisaInventory.OFFHAND_SLOT);
     }
     public boolean isTeleportEnabled() { return teleportEnabled; }
 
