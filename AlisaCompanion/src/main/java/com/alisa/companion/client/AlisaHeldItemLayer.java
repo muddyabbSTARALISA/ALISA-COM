@@ -21,16 +21,20 @@ import software.bernie.geckolib.renderer.layer.BlockAndItemGeoLayer;
 public final class AlisaHeldItemLayer extends BlockAndItemGeoLayer<AlisaEntity> {
     public AlisaHeldItemLayer(GeoRenderer<AlisaEntity> renderer) {
         super(renderer,
-            (bone, alisa) -> "Right Arm".equals(bone.getName())
-                ? alisa.getSelectedHotbarItem()
-                : ItemStack.EMPTY,
+            (bone, alisa) -> switch (bone.getName()) {
+                case "Right Arm" -> alisa.getSelectedHotbarItem();
+                case "Left Arm" -> alisa.getOffhandItem();
+                default -> ItemStack.EMPTY;
+            },
             (bone, alisa) -> null
         );
     }
 
     @Override
     protected ItemDisplayContext getTransformTypeForStack(GeoBone bone, ItemStack stack, AlisaEntity alisa) {
-        return ItemDisplayContext.THIRD_PERSON_RIGHT_HAND;
+        return "Left Arm".equals(bone.getName())
+            ? ItemDisplayContext.THIRD_PERSON_LEFT_HAND
+            : ItemDisplayContext.THIRD_PERSON_RIGHT_HAND;
     }
 
     /**
