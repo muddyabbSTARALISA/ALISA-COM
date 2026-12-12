@@ -45,6 +45,7 @@ public final class AlisaVisionDebug {
     private static Vec3 fieldOrigin;
     private static Vec3 fieldForward;
     private static Vec3 fieldRight;
+    private static AlisaEntity trackedAlisa;
     private static int scanTicker;
     private static int reportTicker;
 
@@ -72,9 +73,10 @@ public final class AlisaVisionDebug {
             return;
         }
 
+        trackedAlisa = alisa;
         Vec3 eye = alisa.getEyePosition();
-        Vec3 forward = alisa.getViewVector(1.0F).normalize();
-        Vec3 right = new Vec3(-forward.z, 0.0D, forward.x);
+        Vec3 forward = getHorizontalLookDirection(alisa);
+        Vec3 right = new Vec3(forward.z, 0.0D, -forward.x);
         if (right.lengthSqr() < 1.0E-5D) right = new Vec3(1.0D, 0.0D, 0.0D);
         right = right.normalize();
         fieldOrigin = eye;
@@ -110,15 +112,13 @@ public final class AlisaVisionDebug {
 
                     String name = state.getBlock().getName().getString();
                     blockCounts.merge(name, 1, Integer::sum);
-                    // Some blocks (for example plants, fluids, and other non-colliding states)
-                    // have an empty collision shape. VoxelShape.bounds() throws for those.
-                    VoxelShape voxelShape = state.getShape(mc.level, cursor);
-                    if (!voxelShape.isEmpty()) {
-                        AABB shape = voxelShape.bounds();
-                        if (shape.getXsize() > 0.0D && shape.getYsize() > 0.0D && shape.getZsize() > 0.0D) {
-                            BLOCK_FRAMES.add(shape.move(cursor));
-                        }
-                    }
+                    // Keep a visible marker even for blocks with an empty outline shape
+                    // (for example, fluids or some non-solid blocks).
+                    VoxelShape outlineShape = state.getShape(mc.level, cursor);
+                    AABB blockFrame = outlineShape.isEmpty()
+                        ? new AABB(cursor)
+                        : outlineShape.bounds().move(cursor);
+                    BLOCK_FRAMES.add(blockFrame.inflate(0.002D));
                 }
             }
         }
@@ -139,6 +139,12 @@ public final class AlisaVisionDebug {
             reportTicker = 0;
             mc.player.displayClientMessage(Component.literal(buildReport(blockCounts, entityCounts)), false);
         }
+    }
+
+    private static Vec3 getHorizontalLookDirection(AlisaEntity alisa) {
+        float headYaw = Mth.rotLerp(1.0F, alisa.yHeadRotO, alisa.yHeadRot);
+        double radians = Math.toRadians(headYaw);
+        return new Vec3(-Math.sin(radians), 0.0D, Math.cos(radians)).normalize();
     }
 
     private static String buildReport(Map<String, Integer> blocks, Map<String, Integer> entities) {
@@ -164,9 +170,15 @@ public final class AlisaVisionDebug {
 
     @SubscribeEvent
     public static void onRenderLevel(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES || fieldOrigin == null) return;
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES || trackedAlisa == null
+            || !trackedAlisa.isAlive() || trackedAlisa.level().isClientSide == false) return;
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level == null) return;
+        if (mc.level == null || trackedAlisa.level() != mc.level) return;
+        // Read the head yaw every render frame so the cone follows where Alisa is actually looking,
+        // instead of holding an older scan direction or using her body yaw.
+        fieldOrigin = trackedAlisa.getEyePosition();
+        fieldForward = getHorizontalLookDirection(trackedAlisa);
+        fieldRight = new Vec3(fieldForward.z, 0.0D, -fieldForward.x);
 
         Vec3 camera = event.getCamera().getPosition();
         PoseStack pose = event.getPoseStack();
@@ -218,6 +230,7 @@ public final class AlisaVisionDebug {
         fieldOrigin = null;
         fieldForward = null;
         fieldRight = null;
+        trackedAlisa = null;
         reportTicker = 0;
     }
 }
