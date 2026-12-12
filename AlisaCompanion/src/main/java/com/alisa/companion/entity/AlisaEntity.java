@@ -31,6 +31,9 @@ import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.pathfinder.BlockPathTypes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
+import net.minecraft.world.entity.ai.goal.Goal;
+import net.minecraft.core.BlockPos;
+import java.util.EnumSet;
 import net.minecraft.world.entity.ai.goal.FollowOwnerGoal;
 import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
 import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
@@ -91,6 +94,10 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         SynchedEntityData.defineId(AlisaEntity.class, EntityDataSerializers.ITEM_STACK);
     private static final EntityDataAccessor<ItemStack> DATA_OFFHAND_ITEM =
         SynchedEntityData.defineId(AlisaEntity.class, EntityDataSerializers.ITEM_STACK);
+    private static final EntityDataAccessor<Boolean> DATA_HAS_TEST_WAYPOINT =
+        SynchedEntityData.defineId(AlisaEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<BlockPos> DATA_TEST_WAYPOINT =
+        SynchedEntityData.defineId(AlisaEntity.class, EntityDataSerializers.BLOCK_POS);
     private int selectedHotbarSlot = 0;
     private final AnimatableInstanceCache geoCache = GeckoLibUtil.createInstanceCache(this);
     private boolean teleportEnabled = true;
@@ -104,6 +111,8 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         super.defineSynchedData();
         this.entityData.define(DATA_SELECTED_HOTBAR_ITEM, ItemStack.EMPTY);
         this.entityData.define(DATA_OFFHAND_ITEM, ItemStack.EMPTY);
+        this.entityData.define(DATA_HAS_TEST_WAYPOINT, false);
+        this.entityData.define(DATA_TEST_WAYPOINT, BlockPos.ZERO);
     }
 
     @Override
@@ -182,7 +191,8 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new FloatGoal(this));
         this.goalSelector.addGoal(1, new SitWhenOrderedToGoal(this));
-        this.goalSelector.addGoal(2, new FollowOwnerGoal(this, FOLLOW_SPEED, 5.0F, 2.0F, true));
+        this.goalSelector.addGoal(2, new AlisaWaypointGoal());
+        this.goalSelector.addGoal(3, new FollowOwnerGoal(this, FOLLOW_SPEED, 5.0F, 2.0F, true));
         this.goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, WANDER_SPEED));
         this.goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 8.0F));
         this.goalSelector.addGoal(7, new RandomLookAroundGoal(this));
@@ -258,6 +268,75 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
             ? this.entityData.get(DATA_OFFHAND_ITEM)
             : this.companionInventory.getItem(AlisaInventory.OFFHAND_SLOT);
     }
+    public boolean hasTestWaypoint() {
+        return this.entityData.get(DATA_HAS_TEST_WAYPOINT);
+    }
+
+    public BlockPos getTestWaypoint() {
+        return this.entityData.get(DATA_TEST_WAYPOINT);
+    }
+
+    public void setTestWaypoint(BlockPos destination) {
+        if (this.level().isClientSide) return;
+        this.entityData.set(DATA_TEST_WAYPOINT, destination.immutable());
+        this.entityData.set(DATA_HAS_TEST_WAYPOINT, true);
+        this.navigation.stop();
+    }
+
+    private void clearTestWaypoint() {
+        this.entityData.set(DATA_HAS_TEST_WAYPOINT, false);
+        this.navigation.stop();
+    }
+
+    private final class AlisaWaypointGoal extends Goal {
+        private int repathDelay;
+
+        private AlisaWaypointGoal() {
+            this.setFlags(EnumSet.of(Goal.Flag.MOVE));
+        }
+
+        @Override
+        public boolean canUse() {
+            return hasTestWaypoint() && !isOrderedToSit();
+        }
+
+        @Override
+        public boolean canContinueToUse() {
+            return hasTestWaypoint() && !isOrderedToSit();
+        }
+
+        @Override
+        public void start() {
+            repathDelay = 0;
+            moveToWaypoint();
+        }
+
+        @Override
+        public void tick() {
+            if (!hasTestWaypoint()) return;
+            BlockPos target = getTestWaypoint();
+            if (distanceToSqr(target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D) <= 1.5D) {
+                clearTestWaypoint();
+                return;
+            }
+            if (navigation.isDone() && ++repathDelay >= 40) {
+                repathDelay = 0;
+                moveToWaypoint();
+            }
+        }
+
+        private void moveToWaypoint() {
+            if (!hasTestWaypoint()) return;
+            BlockPos target = getTestWaypoint();
+            navigation.moveTo(target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D, 0.5D);
+        }
+
+        @Override
+        public void stop() {
+            if (!hasTestWaypoint()) navigation.stop();
+        }
+    }
+
     public boolean isTeleportEnabled() { return teleportEnabled; }
 
     public void toggleTeleport(Player player) {
@@ -508,6 +587,8 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         tag.put("AlisaInventoryV1", companionInventory.createTag());
         tag.putInt(HOTBAR_SLOT_TAG, selectedHotbarSlot);
         tag.putBoolean("AlisaTeleportEnabled", teleportEnabled);
+        tag.putBoolean("AlisaHasTestWaypoint", hasTestWaypoint());
+        if (hasTestWaypoint()) tag.putLong("AlisaTestWaypoint", getTestWaypoint().asLong());
         tag.putInt(RELATIONSHIP_TAG, relationshipHalfPoints);
         tag.putLong(LAST_GIFT_TAG, lastGiftGameTime);
         tag.putInt(QUEST_TYPE_TAG, questType);
@@ -528,6 +609,10 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
         teleportEnabled = !tag.contains("AlisaTeleportEnabled") || tag.getBoolean("AlisaTeleportEnabled");
+        boolean hasWaypoint = tag.getBoolean("AlisaHasTestWaypoint");
+        this.entityData.set(DATA_HAS_TEST_WAYPOINT, hasWaypoint);
+        this.entityData.set(DATA_TEST_WAYPOINT,
+            hasWaypoint ? BlockPos.of(tag.getLong("AlisaTestWaypoint")) : BlockPos.ZERO);
         // Old test inventory data is intentionally discarded; load only the new storage.
         if (tag.contains("AlisaInventoryV1", Tag.TAG_LIST)) {
             companionInventory.fromTag(tag.getList("AlisaInventoryV1", Tag.TAG_COMPOUND));
@@ -608,6 +693,12 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         if (this.level().isClientSide) return InteractionResult.SUCCESS;
 
         ItemStack held = player.getItemInHand(hand);
+        if (this.isOwnedBy(player) && held.is(ModItems.WAYPOINT_POINTER.get())) {
+            player.getPersistentData().putUUID("AlisaWaypointSelection", this.getUUID());
+            player.displayClientMessage(Component.literal(
+                "Аля выбрана. Теперь нажми ПКМ указателем по блоку, чтобы задать конечную точку."), true);
+            return InteractionResult.CONSUME;
+        }
         if (this.isOwnedBy(player)) {
             if (player.isShiftKeyDown() && held.isEmpty()) {
                 player.displayClientMessage(Component.literal("Отношения с Алей: "
