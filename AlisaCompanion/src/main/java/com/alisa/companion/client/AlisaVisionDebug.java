@@ -23,6 +23,7 @@ import net.minecraftforge.client.event.RenderLevelStageEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 
 import java.util.ArrayList;
@@ -165,6 +166,7 @@ public final class AlisaVisionDebug {
         pose.translate(-camera.x, -camera.y, -camera.z);
         VertexConsumer lines = mc.renderBuffers().bufferSource().getBuffer(RenderType.lines());
         Matrix4f matrix = pose.last().pose();
+        Matrix3f normalMatrix = pose.last().normal();
 
         for (AABB box : BLOCK_FRAMES) {
             LevelRenderer.renderLineBox(pose, lines, box, 0.2F, 0.85F, 1.0F, 0.85F);
@@ -178,14 +180,14 @@ public final class AlisaVisionDebug {
         double halfWidth = Math.tan(Math.toRadians(60.0D)) * RANGE;
         Vec3 left = farCenter.add(fieldRight.scale(-halfWidth));
         Vec3 right = farCenter.add(fieldRight.scale(halfWidth));
-        line(lines, matrix, fieldOrigin, left);
-        line(lines, matrix, fieldOrigin, right);
+        line(lines, matrix, normalMatrix, fieldOrigin, left);
+        line(lines, matrix, normalMatrix, fieldOrigin, right);
         Vec3 previous = null;
         for (int i = 0; i <= 24; i++) {
             double angle = Math.toRadians(-60.0D + i * 5.0D);
             Vec3 point = fieldOrigin.add(fieldForward.scale(RANGE * Math.cos(angle)))
                 .add(fieldRight.scale(RANGE * Math.sin(angle)));
-            if (previous != null) line(lines, matrix, previous, point);
+            if (previous != null) line(lines, matrix, normalMatrix, previous, point);
             previous = point;
         }
 
@@ -193,11 +195,13 @@ public final class AlisaVisionDebug {
         pose.popPose();
     }
 
-    private static void line(VertexConsumer consumer, Matrix4f matrix, Vec3 a, Vec3 b) {
+    private static void line(VertexConsumer consumer, Matrix4f matrix, Matrix3f normalMatrix, Vec3 a, Vec3 b) {
         consumer.vertex(matrix, (float) a.x, (float) a.y, (float) a.z)
-            .color(1.0F, 0.85F, 0.15F, 1.0F).endVertex();
+            .color(1.0F, 0.85F, 0.15F, 1.0F)
+            .normal(normalMatrix, 0.0F, 1.0F, 0.0F).endVertex();
         consumer.vertex(matrix, (float) b.x, (float) b.y, (float) b.z)
-            .color(1.0F, 0.85F, 0.15F, 1.0F).endVertex();
+            .color(1.0F, 0.85F, 0.15F, 1.0F)
+            .normal(normalMatrix, 0.0F, 1.0F, 0.0F).endVertex();
     }
 
     private static void clear() {
