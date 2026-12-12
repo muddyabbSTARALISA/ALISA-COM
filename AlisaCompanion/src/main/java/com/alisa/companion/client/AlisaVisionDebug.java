@@ -60,6 +60,7 @@ public final class AlisaVisionDebug {
 
     public static void toggleDisplay(net.minecraft.world.entity.player.Player player) {
         displayEnabled = !displayEnabled;
+        if (!displayEnabled) clear();
         if (player != null) {
             player.displayClientMessage(Component.literal("Отображатель Алисы: "
                 + (displayEnabled ? "включён" : "выключен") + "."), true);
@@ -84,8 +85,10 @@ public final class AlisaVisionDebug {
         AlisaEntity alisa = mc.level.getEntitiesOfClass(AlisaEntity.class,
                 mc.player.getBoundingBox().inflate(64.0D),
                 candidate -> candidate.isAlive() && candidate.isTame())
-            .stream().min((a, b) -> Double.compare(a.distanceToSqr(mc.player), b.distanceToSqr(mc.player)))
-            .orElse(null);
+            .stream().min((a, b) -> {
+                if (a.hasTestWaypoint() != b.hasTestWaypoint()) return a.hasTestWaypoint() ? -1 : 1;
+                return Double.compare(a.distanceToSqr(mc.player), b.distanceToSqr(mc.player));
+            }).orElse(null);
 
         if (alisa == null) {
             clear();
