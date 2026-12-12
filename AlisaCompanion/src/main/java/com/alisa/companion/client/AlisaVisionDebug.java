@@ -1,0 +1,274 @@
+package com.alisa.companion.client;
+
+import com.alisa.companion.AlisaCompanion;
+import com.alisa.companion.entity.AlisaEntity;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.client.event.RenderLevelStageEvent;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import org.joml.Matrix3f;
+import org.joml.Matrix4f;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Temporary client-side vision prototype for testing Alisa's forward view. */
+@Mod.EventBusSubscriber(modid = AlisaCompanion.MOD_ID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.FORGE)
+public final class AlisaVisionDebug {
+    private static final double RANGE = 32.0D;
+    private static final double HALF_ANGLE_COS = Math.cos(Math.toRadians(60.0D));
+    private static final int VERTICAL_RANGE = 12;
+    private static final int SCAN_INTERVAL = 20;
+    private static final int REPORT_INTERVAL = 40;
+
+    private static final List<AABB> BLOCK_FRAMES = new ArrayList<>();
+    private static final List<AABB> ENTITY_FRAMES = new ArrayList<>();
+    private static Vec3 fieldOrigin;
+    private static Vec3 fieldForward;
+    private static Vec3 fieldRight;
+    private static AlisaEntity trackedAlisa;
+    private static int scanTicker;
+    private static int reportTicker;
+
+    private AlisaVisionDebug() { }
+
+    @SubscribeEvent
+    public static void onClientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null) {
+            clear();
+            return;
+        }
+        if (++scanTicker < SCAN_INTERVAL) return;
+        scanTicker = 0;
+
+        AlisaEntity alisa = mc.level.getEntitiesOfClass(AlisaEntity.class,
+                mc.player.getBoundingBox().inflate(64.0D),
+                candidate -> candidate.isAlive() && candidate.isTame())
+            .stream().min((a, b) -> Double.compare(a.distanceToSqr(mc.player), b.distanceToSqr(mc.player)))
+            .orElse(null);
+
+        if (alisa == null) {
+            clear();
+            return;
+        }
+
+        trackedAlisa = alisa;
+        Vec3 eye = alisa.getEyePosition();
+        Vec3 forward = getHorizontalLookDirection(alisa);
+        Vec3 right = new Vec3(forward.z, 0.0D, -forward.x);
+        if (right.lengthSqr() < 1.0E-5D) right = new Vec3(1.0D, 0.0D, 0.0D);
+        right = right.normalize();
+        fieldOrigin = eye;
+        fieldForward = forward;
+        fieldRight = right;
+
+        BLOCK_FRAMES.clear();
+        ENTITY_FRAMES.clear();
+        Map<String, Integer> blockCounts = new LinkedHashMap<>();
+        Map<String, Integer> blockKinds = new LinkedHashMap<>();
+        Map<String, Integer> entityCounts = new LinkedHashMap<>();
+        int airCells = 0;
+
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        int minX = Mth.floor(eye.x - RANGE), maxX = Mth.floor(eye.x + RANGE);
+        int minY = Mth.floor(eye.y - VERTICAL_RANGE), maxY = Mth.floor(eye.y + VERTICAL_RANGE);
+        int minZ = Mth.floor(eye.z - RANGE), maxZ = Mth.floor(eye.z + RANGE);
+
+        for (int x = minX; x <= maxX; x++) {
+            for (int y = minY; y <= maxY; y++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    cursor.set(x, y, z);
+                    Vec3 center = Vec3.atCenterOf(cursor);
+                    Vec3 delta = center.subtract(eye);
+                    double distanceSqr = delta.lengthSqr();
+                    if (distanceSqr < 0.01D || distanceSqr > RANGE * RANGE) continue;
+                    Vec3 horizontalDelta = new Vec3(delta.x, 0.0D, delta.z);
+                    if (horizontalDelta.lengthSqr() < 1.0E-5D
+                        || horizontalDelta.normalize().dot(forward) < HALF_ANGLE_COS) continue;
+
+                    BlockState state = mc.level.getBlockState(cursor);
+                    if (state.isAir()) {
+                        airCells++;
+                        continue;
+                    }
+
+                    BlockHitResult hit = mc.level.clip(new ClipContext(eye, center,
+                        ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, alisa));
+                    if (hit.getType() == HitResult.Type.BLOCK
+                        && hit.getBlockPos().distSqr(cursor) > 0.01D) continue;
+
+                    String name = state.getBlock().getName().getString();
+                    blockCounts.merge(name, 1, Integer::sum);
+                    blockKinds.merge(classifyBlock(state, mc, cursor), 1, Integer::sum);
+
+                    VoxelShape outlineShape = state.getShape(mc.level, cursor);
+                    AABB blockFrame = outlineShape.isEmpty()
+                        ? new AABB(cursor)
+                        : outlineShape.bounds().move(cursor);
+                    BLOCK_FRAMES.add(blockFrame.inflate(0.002D));
+                }
+            }
+        }
+
+        for (Entity entity : mc.level.getEntities(alisa, alisa.getBoundingBox().inflate(RANGE),
+                candidate -> candidate != mc.player && candidate.isAlive()
+                    && !(candidate instanceof AlisaEntity))) {
+            Vec3 delta = entity.getBoundingBox().getCenter().subtract(eye);
+            if (delta.lengthSqr() > RANGE * RANGE || delta.lengthSqr() < 0.01D) continue;
+            Vec3 horizontalDelta = new Vec3(delta.x, 0.0D, delta.z);
+            if (horizontalDelta.lengthSqr() < 1.0E-5D
+                || horizontalDelta.normalize().dot(forward) < HALF_ANGLE_COS) continue;
+            if (!alisa.hasLineOfSight(entity)) continue;
+            String name = entity.getType().getDescription().getString();
+            entityCounts.merge(name, 1, Integer::sum);
+            ENTITY_FRAMES.add(entity.getBoundingBox().inflate(0.04D));
+        }
+
+        if (++reportTicker >= REPORT_INTERVAL) {
+            reportTicker = 0;
+            mc.player.displayClientMessage(Component.literal(buildReport(blockCounts, blockKinds, entityCounts, airCells)), false);
+        }
+    }
+
+    private static Vec3 getHorizontalLookDirection(AlisaEntity alisa) {
+        float headYaw = Mth.rotLerp(1.0F, alisa.yHeadRotO, alisa.yHeadRot);
+        double radians = Math.toRadians(headYaw);
+        return new Vec3(-Math.sin(radians), 0.0D, Math.cos(radians)).normalize();
+    }
+
+    private static String classifyBlock(BlockState state, Minecraft mc, BlockPos pos) {
+        FluidState fluid = state.getFluidState();
+        if (fluid.is(FluidTags.WATER)) return "Вода";
+        if (fluid.is(FluidTags.LAVA)) return "Лава";
+        if (!fluid.isEmpty()) return "Другая жидкость";
+
+        if (state.getBlock() instanceof SlabBlock
+            && state.getValue(SlabBlock.TYPE) != SlabType.DOUBLE) {
+            return "Полублок (плита)";
+        }
+
+        VoxelShape collision = state.getCollisionShape(mc.level, pos);
+        if (collision.isEmpty()) return "Без столкновений";
+        if (Shapes.block().equals(collision)) return "Полный блок";
+        return "Неполный блок";
+    }
+
+    private static String buildReport(Map<String, Integer> blocks, Map<String, Integer> kinds,
+                                      Map<String, Integer> entities, int airCells) {
+        StringBuilder out = new StringBuilder("[ALISA VISION] Радиус 32 | сектор 120°\nТИПЫ БЛОКОВ: ");
+        if (kinds.isEmpty()) out.append("нет");
+        else appendCounts(out, kinds);
+        out.append("\nВОЗДУШНЫЕ ЯЧЕЙКИ: ").append(airCells);
+        out.append("\nБЛОКИ: ");
+        if (blocks.isEmpty()) out.append("ничего");
+        else appendCounts(out, blocks);
+        out.append("\nСУЩНОСТИ: ");
+        if (entities.isEmpty()) out.append("никого");
+        else appendCounts(out, entities);
+        out.append("\nВсего блоков: ").append(blocks.values().stream().mapToInt(Integer::intValue).sum())
+            .append(" | сущностей: ").append(entities.values().stream().mapToInt(Integer::intValue).sum());
+        return out.toString();
+    }
+
+    private static void appendCounts(StringBuilder out, Map<String, Integer> counts) {
+        boolean first = true;
+        for (Map.Entry<String, Integer> entry : counts.entrySet()) {
+            if (!first) out.append(", ");
+            out.append(entry.getKey()).append(" ×").append(entry.getValue());
+            first = false;
+        }
+    }
+
+    @SubscribeEvent
+    public static void onRenderLevel(RenderLevelStageEvent event) {
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES || trackedAlisa == null
+            || !trackedAlisa.isAlive() || trackedAlisa.level().isClientSide == false) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || trackedAlisa.level() != mc.level) return;
+        // Read the head yaw every render frame so the cone follows where Alisa is actually looking,
+        // instead of holding an older scan direction or using her body yaw.
+        fieldOrigin = trackedAlisa.getEyePosition();
+        fieldForward = getHorizontalLookDirection(trackedAlisa);
+        fieldRight = new Vec3(fieldForward.z, 0.0D, -fieldForward.x);
+
+        Vec3 camera = event.getCamera().getPosition();
+        PoseStack pose = event.getPoseStack();
+        pose.pushPose();
+        pose.translate(-camera.x, -camera.y, -camera.z);
+        VertexConsumer lines = mc.renderBuffers().bufferSource().getBuffer(RenderType.lines());
+        Matrix4f matrix = pose.last().pose();
+        Matrix3f normalMatrix = pose.last().normal();
+
+        for (AABB box : BLOCK_FRAMES) {
+            LevelRenderer.renderLineBox(pose, lines, box, 0.2F, 0.85F, 1.0F, 0.85F);
+        }
+        for (AABB box : ENTITY_FRAMES) {
+            LevelRenderer.renderLineBox(pose, lines, box, 1.0F, 0.25F, 0.25F, 1.0F);
+        }
+
+        // Yellow lines show the two edges and the far arc of the 120-degree view sector.
+        Vec3 farCenter = fieldOrigin.add(fieldForward.scale(RANGE));
+        double halfWidth = Math.tan(Math.toRadians(60.0D)) * RANGE;
+        Vec3 left = farCenter.add(fieldRight.scale(-halfWidth));
+        Vec3 right = farCenter.add(fieldRight.scale(halfWidth));
+        line(lines, matrix, normalMatrix, fieldOrigin, left);
+        line(lines, matrix, normalMatrix, fieldOrigin, right);
+        Vec3 previous = null;
+        for (int i = 0; i <= 24; i++) {
+            double angle = Math.toRadians(-60.0D + i * 5.0D);
+            Vec3 point = fieldOrigin.add(fieldForward.scale(RANGE * Math.cos(angle)))
+                .add(fieldRight.scale(RANGE * Math.sin(angle)));
+            if (previous != null) line(lines, matrix, normalMatrix, previous, point);
+            previous = point;
+        }
+
+        mc.renderBuffers().bufferSource().endBatch(RenderType.lines());
+        pose.popPose();
+    }
+
+    private static void line(VertexConsumer consumer, Matrix4f matrix, Matrix3f normalMatrix, Vec3 a, Vec3 b) {
+        consumer.vertex(matrix, (float) a.x, (float) a.y, (float) a.z)
+            .color(1.0F, 0.85F, 0.15F, 1.0F)
+            .normal(normalMatrix, 0.0F, 1.0F, 0.0F).endVertex();
+        consumer.vertex(matrix, (float) b.x, (float) b.y, (float) b.z)
+            .color(1.0F, 0.85F, 0.15F, 1.0F)
+            .normal(normalMatrix, 0.0F, 1.0F, 0.0F).endVertex();
+    }
+
+    private static void clear() {
+        BLOCK_FRAMES.clear();
+        ENTITY_FRAMES.clear();
+        fieldOrigin = null;
+        fieldForward = null;
+        fieldRight = null;
+        trackedAlisa = null;
+        reportTicker = 0;
+    }
+}
