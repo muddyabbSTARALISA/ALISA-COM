@@ -22,8 +22,8 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.material.FluidState;
-import net.minecraft.world.level.material.Fluids;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
 import net.minecraftforge.event.TickEvent;
@@ -165,8 +165,8 @@ public final class AlisaVisionDebug {
 
     private static String classifyBlock(BlockState state, Minecraft mc, BlockPos pos) {
         FluidState fluid = state.getFluidState();
-        if (fluid.is(Fluids.WATER)) return "Вода";
-        if (fluid.is(Fluids.LAVA)) return "Лава";
+        if (fluid.is(FluidTags.WATER)) return "Вода";
+        if (fluid.is(FluidTags.LAVA)) return "Лава";
         if (!fluid.isEmpty()) return "Другая жидкость";
 
         if (state.getBlock() instanceof SlabBlock
