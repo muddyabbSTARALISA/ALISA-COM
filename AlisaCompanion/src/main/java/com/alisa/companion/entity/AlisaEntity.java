@@ -161,7 +161,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     public static AttributeSupplier.Builder createAttributes() {
         return Mob.createMobAttributes()
             .add(Attributes.MAX_HEALTH, 24.0D)
-            .add(Attributes.MOVEMENT_SPEED, 0.20D)
+            .add(Attributes.MOVEMENT_SPEED, 0.5D)
             .add(Attributes.FOLLOW_RANGE, 28.0D);
     }
 
