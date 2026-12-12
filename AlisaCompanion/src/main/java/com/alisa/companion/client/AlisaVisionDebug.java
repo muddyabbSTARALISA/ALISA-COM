@@ -13,12 +13,17 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
 import net.minecraftforge.event.TickEvent;
@@ -35,9 +40,10 @@ import java.util.Map;
 /** Temporary client-side vision prototype for testing Alisa's forward view. */
 @Mod.EventBusSubscriber(modid = AlisaCompanion.MOD_ID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class AlisaVisionDebug {
-    private static final double RANGE = 16.0D;
+    private static final double RANGE = 32.0D;
     private static final double HALF_ANGLE_COS = Math.cos(Math.toRadians(60.0D));
-    private static final int SCAN_INTERVAL = 10;
+    private static final int VERTICAL_RANGE = 12;
+    private static final int SCAN_INTERVAL = 20;
     private static final int REPORT_INTERVAL = 40;
 
     private static final List<AABB> BLOCK_FRAMES = new ArrayList<>();
@@ -86,24 +92,32 @@ public final class AlisaVisionDebug {
         BLOCK_FRAMES.clear();
         ENTITY_FRAMES.clear();
         Map<String, Integer> blockCounts = new LinkedHashMap<>();
+        Map<String, Integer> blockKinds = new LinkedHashMap<>();
         Map<String, Integer> entityCounts = new LinkedHashMap<>();
+        int airCells = 0;
 
         BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
         int minX = Mth.floor(eye.x - RANGE), maxX = Mth.floor(eye.x + RANGE);
-        int minY = Mth.floor(eye.y - RANGE), maxY = Mth.floor(eye.y + RANGE);
+        int minY = Mth.floor(eye.y - VERTICAL_RANGE), maxY = Mth.floor(eye.y + VERTICAL_RANGE);
         int minZ = Mth.floor(eye.z - RANGE), maxZ = Mth.floor(eye.z + RANGE);
 
         for (int x = minX; x <= maxX; x++) {
             for (int y = minY; y <= maxY; y++) {
                 for (int z = minZ; z <= maxZ; z++) {
                     cursor.set(x, y, z);
-                    BlockState state = mc.level.getBlockState(cursor);
-                    if (state.isAir()) continue;
                     Vec3 center = Vec3.atCenterOf(cursor);
                     Vec3 delta = center.subtract(eye);
                     double distanceSqr = delta.lengthSqr();
                     if (distanceSqr < 0.01D || distanceSqr > RANGE * RANGE) continue;
-                    if (delta.normalize().dot(forward) < HALF_ANGLE_COS) continue;
+                    Vec3 horizontalDelta = new Vec3(delta.x, 0.0D, delta.z);
+                    if (horizontalDelta.lengthSqr() < 1.0E-5D
+                        || horizontalDelta.normalize().dot(forward) < HALF_ANGLE_COS) continue;
+
+                    BlockState state = mc.level.getBlockState(cursor);
+                    if (state.isAir()) {
+                        airCells++;
+                        continue;
+                    }
 
                     BlockHitResult hit = mc.level.clip(new ClipContext(eye, center,
                         ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, alisa));
@@ -112,8 +126,8 @@ public final class AlisaVisionDebug {
 
                     String name = state.getBlock().getName().getString();
                     blockCounts.merge(name, 1, Integer::sum);
-                    // Keep a visible marker even for blocks with an empty outline shape
-                    // (for example, fluids or some non-solid blocks).
+                    blockKinds.merge(classifyBlock(state, mc, cursor), 1, Integer::sum);
+
                     VoxelShape outlineShape = state.getShape(mc.level, cursor);
                     AABB blockFrame = outlineShape.isEmpty()
                         ? new AABB(cursor)
@@ -125,10 +139,12 @@ public final class AlisaVisionDebug {
 
         for (Entity entity : mc.level.getEntities(alisa, alisa.getBoundingBox().inflate(RANGE),
                 candidate -> candidate != mc.player && candidate.isAlive()
-                    && candidate instanceof LivingEntity && !(candidate instanceof AlisaEntity))) {
+                    && !(candidate instanceof AlisaEntity))) {
             Vec3 delta = entity.getBoundingBox().getCenter().subtract(eye);
             if (delta.lengthSqr() > RANGE * RANGE || delta.lengthSqr() < 0.01D) continue;
-            if (delta.normalize().dot(forward) < HALF_ANGLE_COS) continue;
+            Vec3 horizontalDelta = new Vec3(delta.x, 0.0D, delta.z);
+            if (horizontalDelta.lengthSqr() < 1.0E-5D
+                || horizontalDelta.normalize().dot(forward) < HALF_ANGLE_COS) continue;
             if (!alisa.hasLineOfSight(entity)) continue;
             String name = entity.getType().getDescription().getString();
             entityCounts.merge(name, 1, Integer::sum);
@@ -137,7 +153,7 @@ public final class AlisaVisionDebug {
 
         if (++reportTicker >= REPORT_INTERVAL) {
             reportTicker = 0;
-            mc.player.displayClientMessage(Component.literal(buildReport(blockCounts, entityCounts)), false);
+            mc.player.displayClientMessage(Component.literal(buildReport(blockCounts, blockKinds, entityCounts, airCells)), false);
         }
     }
 
@@ -147,15 +163,37 @@ public final class AlisaVisionDebug {
         return new Vec3(-Math.sin(radians), 0.0D, Math.cos(radians)).normalize();
     }
 
-    private static String buildReport(Map<String, Integer> blocks, Map<String, Integer> entities) {
-        StringBuilder out = new StringBuilder("[ALISA VISION] Радиус 16 | сектор 120°\nБЛОКИ: ");
+    private static String classifyBlock(BlockState state, Minecraft mc, BlockPos pos) {
+        FluidState fluid = state.getFluidState();
+        if (fluid.is(Fluids.WATER)) return "Вода";
+        if (fluid.is(Fluids.LAVA)) return "Лава";
+        if (!fluid.isEmpty()) return "Другая жидкость";
+
+        if (state.getBlock() instanceof SlabBlock
+            && state.getValue(SlabBlock.TYPE) != SlabType.DOUBLE) {
+            return "Полублок (плита)";
+        }
+
+        VoxelShape collision = state.getCollisionShape(mc.level, pos);
+        if (collision.isEmpty()) return "Без столкновений";
+        if (Shapes.block().equals(collision)) return "Полный блок";
+        return "Неполный блок";
+    }
+
+    private static String buildReport(Map<String, Integer> blocks, Map<String, Integer> kinds,
+                                      Map<String, Integer> entities, int airCells) {
+        StringBuilder out = new StringBuilder("[ALISA VISION] Радиус 32 | сектор 120°\nТИПЫ БЛОКОВ: ");
+        if (kinds.isEmpty()) out.append("нет");
+        else appendCounts(out, kinds);
+        out.append("\nВОЗДУШНЫЕ ЯЧЕЙКИ: ").append(airCells);
+        out.append("\nБЛОКИ: ");
         if (blocks.isEmpty()) out.append("ничего");
         else appendCounts(out, blocks);
-        out.append("\nМОБЫ: ");
+        out.append("\nСУЩНОСТИ: ");
         if (entities.isEmpty()) out.append("никого");
         else appendCounts(out, entities);
-        out.append("\nВсего: ").append(blocks.values().stream().mapToInt(Integer::intValue).sum()
-            + entities.values().stream().mapToInt(Integer::intValue).sum());
+        out.append("\nВсего блоков: ").append(blocks.values().stream().mapToInt(Integer::intValue).sum())
+            .append(" | сущностей: ").append(entities.values().stream().mapToInt(Integer::intValue).sum());
         return out.toString();
     }
 
