@@ -85,9 +85,9 @@ public final class AlisaVisionDebug {
         Map<String, Integer> entityCounts = new LinkedHashMap<>();
 
         BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
-        int minX = Mth.floor(eye.x - RANGE), maxX = BlockPos.floor(eye.x + RANGE);
-        int minY = BlockPos.floor(eye.y - RANGE), maxY = BlockPos.floor(eye.y + RANGE);
-        int minZ = BlockPos.floor(eye.z - RANGE), maxZ = BlockPos.floor(eye.z + RANGE);
+        int minX = Mth.floor(eye.x - RANGE), maxX = Mth.floor(eye.x + RANGE);
+        int minY = Mth.floor(eye.y - RANGE), maxY = Mth.floor(eye.y + RANGE);
+        int minZ = Mth.floor(eye.z - RANGE), maxZ = Mth.floor(eye.z + RANGE);
 
         for (int x = minX; x <= maxX; x++) {
             for (int y = minY; y <= maxY; y++) {
