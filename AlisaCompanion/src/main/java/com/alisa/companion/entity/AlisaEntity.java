@@ -56,7 +56,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     private static final String LAST_GIFT_TAG = "AlisaLastGiftTime";
     private static final long GIFT_COOLDOWN_TICKS = 600L; // 30 секунд, чтобы отношения можно было проверять без долгого ожидания.
     private static final double FOLLOW_SPEED = 0.34D;
-    private static final double WANDER_SPEED = 0.18D;
+    private static final double WANDER_SPEED = 0.22D;
 
     private static final String QUEST_TYPE_TAG = "AlisaQuestType";
     private static final String QUEST_ITEM_TAG = "AlisaQuestItem";
@@ -144,6 +144,8 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
 
     public AlisaEntity(EntityType<? extends TamableAnimal> type, Level level) {
         super(type, level);
+        // Разрешаем Але уверенно подниматься на блок высотой в один блок.
+        this.setMaxUpStep(1.0F);
         this.companionInventory.setChangeListener(this::syncSelectedHotbarItem);
     }
 
