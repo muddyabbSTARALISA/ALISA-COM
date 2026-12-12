@@ -9,6 +9,7 @@ import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.ClipContext;
@@ -84,7 +85,7 @@ public final class AlisaVisionDebug {
         Map<String, Integer> entityCounts = new LinkedHashMap<>();
 
         BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
-        int minX = BlockPos.floor(eye.x - RANGE), maxX = BlockPos.floor(eye.x + RANGE);
+        int minX = Mth.floor(eye.x - RANGE), maxX = BlockPos.floor(eye.x + RANGE);
         int minY = BlockPos.floor(eye.y - RANGE), maxY = BlockPos.floor(eye.y + RANGE);
         int minZ = BlockPos.floor(eye.z - RANGE), maxZ = BlockPos.floor(eye.z + RANGE);
 
@@ -108,7 +109,7 @@ public final class AlisaVisionDebug {
                     String name = state.getBlock().getName().getString();
                     blockCounts.merge(name, 1, Integer::sum);
                     AABB shape = state.getShape(mc.level, cursor).bounds();
-                    if (!shape.isEmpty()) BLOCK_FRAMES.add(shape.move(cursor));
+                    if (shape.getXsize() > 0.0D && shape.getYsize() > 0.0D && shape.getZsize() > 0.0D) BLOCK_FRAMES.add(shape.move(cursor));
                 }
             }
         }
