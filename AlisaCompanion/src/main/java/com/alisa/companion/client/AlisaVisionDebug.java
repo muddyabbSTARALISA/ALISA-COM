@@ -54,12 +54,25 @@ public final class AlisaVisionDebug {
     private static AlisaEntity trackedAlisa;
     private static int scanTicker;
     private static int reportTicker;
+    private static boolean displayEnabled = true;
 
     private AlisaVisionDebug() { }
 
+    public static void toggleDisplay(net.minecraft.world.entity.player.Player player) {
+        displayEnabled = !displayEnabled;
+        if (player != null) {
+            player.displayClientMessage(Component.literal("Отображатель Алисы: "
+                + (displayEnabled ? "включён" : "выключен") + "."), true);
+        }
+    }
+
+    public static boolean isDisplayEnabled() {
+        return displayEnabled;
+    }
+
     @SubscribeEvent
     public static void onClientTick(TickEvent.ClientTickEvent event) {
-        if (event.phase != TickEvent.Phase.END) return;
+        if (event.phase != TickEvent.Phase.END || !displayEnabled) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) {
             clear();
@@ -208,7 +221,7 @@ public final class AlisaVisionDebug {
 
     @SubscribeEvent
     public static void onRenderLevel(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES || trackedAlisa == null
+        if (!displayEnabled || event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES || trackedAlisa == null
             || !trackedAlisa.isAlive() || trackedAlisa.level().isClientSide == false) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || trackedAlisa.level() != mc.level) return;
@@ -231,6 +244,15 @@ public final class AlisaVisionDebug {
         }
         for (AABB box : ENTITY_FRAMES) {
             LevelRenderer.renderLineBox(pose, lines, box, 1.0F, 0.25F, 0.25F, 1.0F);
+        }
+        // The waypoint marker is independent from the vision scan.
+        if (trackedAlisa.hasTestWaypoint()) {
+            BlockPos target = trackedAlisa.getTestWaypoint();
+            AABB marker = new AABB(target).inflate(0.08D);
+            LevelRenderer.renderLineBox(pose, lines, marker, 1.0F, 0.8F, 0.1F, 1.0F);
+            Vec3 markerTop = new Vec3(target.getX() + 0.5D, target.getY() + 1.25D, target.getZ() + 0.5D);
+            Vec3 markerBottom = new Vec3(target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D);
+            line(lines, matrix, normalMatrix, markerBottom, markerTop);
         }
 
         // Yellow lines show the two edges and the far arc of the 120-degree view sector.
