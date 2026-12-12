@@ -54,26 +54,49 @@ public final class AlisaVisionDebug {
     private static AlisaEntity trackedAlisa;
     private static int scanTicker;
     private static int reportTicker;
-    private static boolean displayEnabled = true;
+    private static boolean displayPathEnabled = true;
+    private static boolean displayVisionEnabled = true;
 
     private AlisaVisionDebug() { }
 
-    public static void toggleDisplay(net.minecraft.world.entity.player.Player player) {
-        displayEnabled = !displayEnabled;
-        if (!displayEnabled) clear();
+    public static void togglePath(net.minecraft.world.entity.player.Player player) {
+        displayPathEnabled = !displayPathEnabled;
+        if (!displayPathEnabled) {
+            // The waypoint marker belongs to the path layer; vision data remains untouched.
+        }
+        sendDisplayStatus(player, "Путь", displayPathEnabled);
+    }
+
+    public static void toggleVision(net.minecraft.world.entity.player.Player player) {
+        displayVisionEnabled = !displayVisionEnabled;
+        if (!displayVisionEnabled) {
+            BLOCK_FRAMES.clear();
+            ENTITY_FRAMES.clear();
+            reportTicker = 0;
+        }
+        sendDisplayStatus(player, "Взгляд", displayVisionEnabled);
+    }
+
+    private static void sendDisplayStatus(net.minecraft.world.entity.player.Player player, String layer, boolean enabled) {
         if (player != null) {
-            player.displayClientMessage(Component.literal("Отображатель Алисы: "
-                + (displayEnabled ? "включён" : "выключен") + "."), true);
+            player.displayClientMessage(Component.literal("Отображатель — " + layer + ": "
+                + (enabled ? "включён" : "выключен")
+                + " | Путь: " + (displayPathEnabled ? "ВКЛ" : "ВЫКЛ")
+                + " | Взгляд: " + (displayVisionEnabled ? "ВКЛ" : "ВЫКЛ")), true);
         }
     }
 
-    public static boolean isDisplayEnabled() {
-        return displayEnabled;
+    public static boolean isPathEnabled() {
+        return displayPathEnabled;
+    }
+
+    public static boolean isVisionEnabled() {
+        return displayVisionEnabled;
     }
 
     @SubscribeEvent
     public static void onClientTick(TickEvent.ClientTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || !displayEnabled) return;
+        if (event.phase != TickEvent.Phase.END || !displayVisionEnabled) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) {
             clear();
@@ -224,7 +247,8 @@ public final class AlisaVisionDebug {
 
     @SubscribeEvent
     public static void onRenderLevel(RenderLevelStageEvent event) {
-        if (!displayEnabled || event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES || trackedAlisa == null
+        if ((!displayPathEnabled && !displayVisionEnabled)
+            || event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES || trackedAlisa == null
             || !trackedAlisa.isAlive() || trackedAlisa.level().isClientSide == false) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || trackedAlisa.level() != mc.level) return;
@@ -242,36 +266,43 @@ public final class AlisaVisionDebug {
         Matrix4f matrix = pose.last().pose();
         Matrix3f normalMatrix = pose.last().normal();
 
-        for (AABB box : BLOCK_FRAMES) {
-            LevelRenderer.renderLineBox(pose, lines, box, 0.2F, 0.85F, 1.0F, 0.85F);
+        if (displayVisionEnabled) {
+            for (AABB box : BLOCK_FRAMES) {
+                LevelRenderer.renderLineBox(pose, lines, box, 0.2F, 0.85F, 1.0F, 0.85F);
+            }
+            for (AABB box : ENTITY_FRAMES) {
+                LevelRenderer.renderLineBox(pose, lines, box, 1.0F, 0.25F, 0.25F, 1.0F);
+            }
         }
-        for (AABB box : ENTITY_FRAMES) {
-            LevelRenderer.renderLineBox(pose, lines, box, 1.0F, 0.25F, 0.25F, 1.0F);
-        }
-        // The waypoint marker is independent from the vision scan.
-        if (trackedAlisa.hasTestWaypoint()) {
+        // The final destination belongs to the path layer, not the vision layer.
+        if (displayPathEnabled && trackedAlisa.hasTestWaypoint()) {
             BlockPos target = trackedAlisa.getTestWaypoint();
             AABB marker = new AABB(target).inflate(0.08D);
-            LevelRenderer.renderLineBox(pose, lines, marker, 1.0F, 0.8F, 0.1F, 1.0F);
-            Vec3 markerTop = new Vec3(target.getX() + 0.5D, target.getY() + 1.25D, target.getZ() + 0.5D);
+            LevelRenderer.renderLineBox(pose, lines, marker, 1.0F, 0.12F, 0.12F, 1.0F);
+            Vec3 center = new Vec3(target.getX() + 0.5D, target.getY() + 0.55D, target.getZ() + 0.5D);
+            line(lines, matrix, normalMatrix, center.add(-0.35D, 0.0D, -0.35D), center.add(0.35D, 0.0D, 0.35D), 1.0F, 0.12F, 0.12F);
+            line(lines, matrix, normalMatrix, center.add(-0.35D, 0.0D, 0.35D), center.add(0.35D, 0.0D, -0.35D), 1.0F, 0.12F, 0.12F);
             Vec3 markerBottom = new Vec3(target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D);
-            line(lines, matrix, normalMatrix, markerBottom, markerTop);
+            Vec3 markerTop = new Vec3(target.getX() + 0.5D, target.getY() + 1.25D, target.getZ() + 0.5D);
+            line(lines, matrix, normalMatrix, markerBottom, markerTop, 1.0F, 0.12F, 0.12F);
         }
 
-        // Yellow lines show the two edges and the far arc of the 120-degree view sector.
-        Vec3 farCenter = fieldOrigin.add(fieldForward.scale(RANGE));
-        double halfWidth = Math.tan(Math.toRadians(60.0D)) * RANGE;
-        Vec3 left = farCenter.add(fieldRight.scale(-halfWidth));
-        Vec3 right = farCenter.add(fieldRight.scale(halfWidth));
-        line(lines, matrix, normalMatrix, fieldOrigin, left);
-        line(lines, matrix, normalMatrix, fieldOrigin, right);
-        Vec3 previous = null;
-        for (int i = 0; i <= 24; i++) {
-            double angle = Math.toRadians(-60.0D + i * 5.0D);
-            Vec3 point = fieldOrigin.add(fieldForward.scale(RANGE * Math.cos(angle)))
-                .add(fieldRight.scale(RANGE * Math.sin(angle)));
-            if (previous != null) line(lines, matrix, normalMatrix, previous, point);
-            previous = point;
+        // The viewing sector is rendered only when the independent vision layer is enabled.
+        if (displayVisionEnabled) {
+            Vec3 farCenter = fieldOrigin.add(fieldForward.scale(RANGE));
+            double halfWidth = Math.tan(Math.toRadians(60.0D)) * RANGE;
+            Vec3 left = farCenter.add(fieldRight.scale(-halfWidth));
+            Vec3 right = farCenter.add(fieldRight.scale(halfWidth));
+            line(lines, matrix, normalMatrix, fieldOrigin, left, 1.0F, 0.85F, 0.15F);
+            line(lines, matrix, normalMatrix, fieldOrigin, right, 1.0F, 0.85F, 0.15F);
+            Vec3 previous = null;
+            for (int i = 0; i <= 24; i++) {
+                double angle = Math.toRadians(-60.0D + i * 5.0D);
+                Vec3 point = fieldOrigin.add(fieldForward.scale(RANGE * Math.cos(angle)))
+                    .add(fieldRight.scale(RANGE * Math.sin(angle)));
+                if (previous != null) line(lines, matrix, normalMatrix, previous, point, 1.0F, 0.85F, 0.15F);
+                previous = point;
+            }
         }
 
         mc.renderBuffers().bufferSource().endBatch(RenderType.lines());
@@ -279,11 +310,16 @@ public final class AlisaVisionDebug {
     }
 
     private static void line(VertexConsumer consumer, Matrix4f matrix, Matrix3f normalMatrix, Vec3 a, Vec3 b) {
+        line(consumer, matrix, normalMatrix, a, b, 1.0F, 0.85F, 0.15F);
+    }
+
+    private static void line(VertexConsumer consumer, Matrix4f matrix, Matrix3f normalMatrix,
+                             Vec3 a, Vec3 b, float red, float green, float blue) {
         consumer.vertex(matrix, (float) a.x, (float) a.y, (float) a.z)
-            .color(1.0F, 0.85F, 0.15F, 1.0F)
+            .color(red, green, blue, 1.0F)
             .normal(normalMatrix, 0.0F, 1.0F, 0.0F).endVertex();
         consumer.vertex(matrix, (float) b.x, (float) b.y, (float) b.z)
-            .color(1.0F, 0.85F, 0.15F, 1.0F)
+            .color(red, green, blue, 1.0F)
             .normal(normalMatrix, 0.0F, 1.0F, 0.0F).endVertex();
     }
 
