@@ -98,6 +98,8 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         SynchedEntityData.defineId(AlisaEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<BlockPos> DATA_TEST_WAYPOINT =
         SynchedEntityData.defineId(AlisaEntity.class, EntityDataSerializers.BLOCK_POS);
+    private static final EntityDataAccessor<Boolean> DATA_TEST_WAYPOINT_ACTIVE =
+        SynchedEntityData.defineId(AlisaEntity.class, EntityDataSerializers.BOOLEAN);
     private int selectedHotbarSlot = 0;
     private final AnimatableInstanceCache geoCache = GeckoLibUtil.createInstanceCache(this);
     private boolean teleportEnabled = true;
@@ -113,6 +115,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         this.entityData.define(DATA_OFFHAND_ITEM, ItemStack.EMPTY);
         this.entityData.define(DATA_HAS_TEST_WAYPOINT, false);
         this.entityData.define(DATA_TEST_WAYPOINT, BlockPos.ZERO);
+        this.entityData.define(DATA_TEST_WAYPOINT_ACTIVE, false);
     }
 
     @Override
@@ -280,11 +283,17 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         if (this.level().isClientSide) return;
         this.entityData.set(DATA_TEST_WAYPOINT, destination.immutable());
         this.entityData.set(DATA_HAS_TEST_WAYPOINT, true);
+        this.entityData.set(DATA_TEST_WAYPOINT_ACTIVE, true);
         this.navigation.stop();
     }
 
-    private void clearTestWaypoint() {
-        this.entityData.set(DATA_HAS_TEST_WAYPOINT, false);
+    private boolean hasActiveTestWaypoint() {
+        return this.entityData.get(DATA_HAS_TEST_WAYPOINT)
+            && this.entityData.get(DATA_TEST_WAYPOINT_ACTIVE);
+    }
+
+    private void finishTestWaypoint() {
+        this.entityData.set(DATA_TEST_WAYPOINT_ACTIVE, false);
         this.navigation.stop();
     }
 
@@ -297,12 +306,12 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
 
         @Override
         public boolean canUse() {
-            return hasTestWaypoint() && !isOrderedToSit();
+            return hasActiveTestWaypoint() && !isOrderedToSit();
         }
 
         @Override
         public boolean canContinueToUse() {
-            return hasTestWaypoint() && !isOrderedToSit();
+            return hasActiveTestWaypoint() && !isOrderedToSit();
         }
 
         @Override
@@ -313,10 +322,10 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
 
         @Override
         public void tick() {
-            if (!hasTestWaypoint()) return;
+            if (!hasActiveTestWaypoint()) return;
             BlockPos target = getTestWaypoint();
             if (distanceToSqr(target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D) <= 1.5D) {
-                clearTestWaypoint();
+                finishTestWaypoint();
                 return;
             }
             if (navigation.isDone() && ++repathDelay >= 40) {
@@ -326,7 +335,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         }
 
         private void moveToWaypoint() {
-            if (!hasTestWaypoint()) return;
+            if (!hasActiveTestWaypoint()) return;
             BlockPos target = getTestWaypoint();
             navigation.moveTo(target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D, 0.5D);
         }
@@ -588,6 +597,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         tag.putInt(HOTBAR_SLOT_TAG, selectedHotbarSlot);
         tag.putBoolean("AlisaTeleportEnabled", teleportEnabled);
         tag.putBoolean("AlisaHasTestWaypoint", hasTestWaypoint());
+        tag.putBoolean("AlisaTestWaypointActive", hasActiveTestWaypoint());
         if (hasTestWaypoint()) tag.putLong("AlisaTestWaypoint", getTestWaypoint().asLong());
         tag.putInt(RELATIONSHIP_TAG, relationshipHalfPoints);
         tag.putLong(LAST_GIFT_TAG, lastGiftGameTime);
@@ -613,6 +623,8 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         this.entityData.set(DATA_HAS_TEST_WAYPOINT, hasWaypoint);
         this.entityData.set(DATA_TEST_WAYPOINT,
             hasWaypoint ? BlockPos.of(tag.getLong("AlisaTestWaypoint")) : BlockPos.ZERO);
+        this.entityData.set(DATA_TEST_WAYPOINT_ACTIVE,
+            hasWaypoint && tag.getBoolean("AlisaTestWaypointActive"));
         // Old test inventory data is intentionally discarded; load only the new storage.
         if (tag.contains("AlisaInventoryV1", Tag.TAG_LIST)) {
             companionInventory.fromTag(tag.getList("AlisaInventoryV1", Tag.TAG_COMPOUND));
