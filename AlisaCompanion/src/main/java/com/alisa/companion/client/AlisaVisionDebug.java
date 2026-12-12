@@ -138,15 +138,15 @@ public final class AlisaVisionDebug {
         }
 
         for (Entity entity : mc.level.getEntities(alisa, alisa.getBoundingBox().inflate(RANGE),
-                candidate -> candidate != mc.player && candidate.isAlive()
-                    && !(candidate instanceof AlisaEntity))) {
+                candidate -> candidate != mc.player && candidate.isAlive())) {
             Vec3 delta = entity.getBoundingBox().getCenter().subtract(eye);
             if (delta.lengthSqr() > RANGE * RANGE || delta.lengthSqr() < 0.01D) continue;
             Vec3 horizontalDelta = new Vec3(delta.x, 0.0D, delta.z);
             if (horizontalDelta.lengthSqr() < 1.0E-5D
                 || horizontalDelta.normalize().dot(forward) < HALF_ANGLE_COS) continue;
             if (!alisa.hasLineOfSight(entity)) continue;
-            String name = entity.getType().getDescription().getString();
+            String name = entity instanceof AlisaEntity
+                ? "Алиса (другая)" : entity.getType().getDescription().getString();
             entityCounts.merge(name, 1, Integer::sum);
             ENTITY_FRAMES.add(entity.getBoundingBox().inflate(0.04D));
         }
