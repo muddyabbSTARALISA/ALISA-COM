@@ -18,6 +18,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
 import net.minecraftforge.event.TickEvent;
@@ -109,8 +110,15 @@ public final class AlisaVisionDebug {
 
                     String name = state.getBlock().getName().getString();
                     blockCounts.merge(name, 1, Integer::sum);
-                    AABB shape = state.getShape(mc.level, cursor).bounds();
-                    if (shape.getXsize() > 0.0D && shape.getYsize() > 0.0D && shape.getZsize() > 0.0D) BLOCK_FRAMES.add(shape.move(cursor));
+                    // Some blocks (for example plants, fluids, and other non-colliding states)
+                    // have an empty collision shape. VoxelShape.bounds() throws for those.
+                    VoxelShape voxelShape = state.getShape(mc.level, cursor);
+                    if (!voxelShape.isEmpty()) {
+                        AABB shape = voxelShape.bounds();
+                        if (shape.getXsize() > 0.0D && shape.getYsize() > 0.0D && shape.getZsize() > 0.0D) {
+                            BLOCK_FRAMES.add(shape.move(cursor));
+                        }
+                    }
                 }
             }
         }
