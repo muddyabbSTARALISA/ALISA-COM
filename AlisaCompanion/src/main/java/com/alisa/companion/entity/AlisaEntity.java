@@ -342,7 +342,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
 
         @Override
         public void stop() {
-            if (!hasTestWaypoint()) navigation.stop();
+            navigation.stop();
         }
     }
 
