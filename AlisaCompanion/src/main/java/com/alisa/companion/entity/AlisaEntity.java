@@ -29,6 +29,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.level.pathfinder.BlockPathTypes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.entity.ai.goal.FollowOwnerGoal;
 import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
@@ -146,6 +147,18 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         super(type, level);
         // Разрешаем Але уверенно подниматься на блок высотой в один блок.
         this.setMaxUpStep(1.0F);
+
+        // Настройки навигации: вода нежелательна, но остаётся запасным маршрутом.
+        this.setPathfindingMalus(BlockPathTypes.WATER, 8.0F);
+        this.setPathfindingMalus(BlockPathTypes.WATER_BORDER, 4.0F);
+
+        // Опасные поверхности исключаются из обычных маршрутов.
+        this.setPathfindingMalus(BlockPathTypes.LAVA, -1.0F);
+        this.setPathfindingMalus(BlockPathTypes.DAMAGE_FIRE, -1.0F);
+        this.setPathfindingMalus(BlockPathTypes.DAMAGE_OTHER, -1.0F);
+        this.setPathfindingMalus(BlockPathTypes.DAMAGE_CAUTIOUS, -1.0F);
+        this.setPathfindingMalus(BlockPathTypes.DANGER_FIRE, 16.0F);
+
         this.companionInventory.setChangeListener(this::syncSelectedHotbarItem);
     }
 
