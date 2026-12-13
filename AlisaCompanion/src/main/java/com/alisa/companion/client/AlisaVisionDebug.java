@@ -54,6 +54,7 @@ public final class AlisaVisionDebug {
     private static AlisaEntity trackedAlisa;
     private static int scanTicker;
     private static int reportTicker;
+    private static int pathReportTicker;
     private static boolean displayPathEnabled = true;
     private static boolean displayVisionEnabled = true;
 
@@ -96,7 +97,7 @@ public final class AlisaVisionDebug {
 
     @SubscribeEvent
     public static void onClientTick(TickEvent.ClientTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || !displayVisionEnabled) return;
+        if (event.phase != TickEvent.Phase.END || (!displayVisionEnabled && !displayPathEnabled)) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) {
             clear();
@@ -119,6 +120,23 @@ public final class AlisaVisionDebug {
         }
 
         trackedAlisa = alisa;
+        if (displayPathEnabled && ++pathReportTicker >= REPORT_INTERVAL) {
+            pathReportTicker = 0;
+            int[] counts = countPathBranches(alisa, mc);
+            if (counts[0] + counts[1] > 0) {
+                mc.player.displayClientMessage(Component.literal("[ALISA PATH] Варианты продолжения: "
+                    + (counts[0] + counts[1]) + " | доступны: " + counts[0]
+                    + " | запрещены: " + counts[1]), false);
+            } else if (alisa.hasDebugTarget()) {
+                mc.player.displayClientMessage(Component.literal("[ALISA PATH] Цель: "
+                    + alisa.getDebugTarget().toShortString() + " | маршрут пока рассчитывается."), false);
+            }
+        }
+        if (!displayVisionEnabled) {
+            BLOCK_FRAMES.clear();
+            ENTITY_FRAMES.clear();
+            return;
+        }
         Vec3 eye = alisa.getEyePosition();
         Vec3 forward = getHorizontalLookDirection(alisa);
         Vec3 right = new Vec3(forward.z, 0.0D, -forward.x);
@@ -274,17 +292,58 @@ public final class AlisaVisionDebug {
                 LevelRenderer.renderLineBox(pose, lines, box, 1.0F, 0.25F, 0.25F, 1.0F);
             }
         }
-        // The final destination belongs to the path layer, not the vision layer.
-        if (displayPathEnabled && trackedAlisa.hasTestWaypoint()) {
-            BlockPos target = trackedAlisa.getTestWaypoint();
-            AABB marker = new AABB(target).inflate(0.08D);
-            LevelRenderer.renderLineBox(pose, lines, marker, 1.0F, 0.12F, 0.12F, 1.0F);
-            Vec3 center = new Vec3(target.getX() + 0.5D, target.getY() + 0.55D, target.getZ() + 0.5D);
-            line(lines, matrix, normalMatrix, center.add(-0.35D, 0.0D, -0.35D), center.add(0.35D, 0.0D, 0.35D), 1.0F, 0.12F, 0.12F);
-            line(lines, matrix, normalMatrix, center.add(-0.35D, 0.0D, 0.35D), center.add(0.35D, 0.0D, -0.35D), 1.0F, 0.12F, 0.12F);
-            Vec3 markerBottom = new Vec3(target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D);
-            Vec3 markerTop = new Vec3(target.getX() + 0.5D, target.getY() + 1.25D, target.getZ() + 0.5D);
-            line(lines, matrix, normalMatrix, markerBottom, markerTop, 1.0F, 0.12F, 0.12F);
+        if (displayPathEnabled) {
+            List<BlockPos> route = decodePath(trackedAlisa.getDebugPath());
+            BlockPos previous = trackedAlisa.blockPosition();
+            for (int index = 0; index < route.size(); index++) {
+                BlockPos node = route.get(index);
+                if (index == 0 && node.distSqr(trackedAlisa.blockPosition()) <= 2.0D) {
+                    // The first path node is commonly Alisa's current block, not her next step.
+                } else {
+                    AABB stepBox = new AABB(node).inflate(0.035D);
+                    boolean selectedStep = index == 0 || (index == 1
+                        && route.get(0).distSqr(trackedAlisa.blockPosition()) <= 2.0D);
+                    LevelRenderer.renderLineBox(pose, lines, stepBox,
+                        selectedStep ? 0.12F : 1.0F,
+                        selectedStep ? 0.95F : 0.48F,
+                        selectedStep ? 0.22F : 0.05F, 1.0F);
+                }
+                Vec3 from = Vec3.atCenterOf(previous).add(0.0D, 0.05D, 0.0D);
+                Vec3 to = Vec3.atCenterOf(node).add(0.0D, 0.05D, 0.0D);
+                line(lines, matrix, normalMatrix, from, to, 1.0F, 0.48F, 0.05F);
+                previous = node;
+            }
+
+            // Nearby continuations are checked against collision, support and damaging blocks.
+            // They are candidates, not fabricated full paths: orange means traversable,
+            // red means rejected by the current local safety checks.
+            java.util.Set<Long> seen = new java.util.HashSet<>();
+            int checkedNodes = Math.min(route.size(), 24);
+            for (int index = 0; index < checkedNodes; index++) {
+                BlockPos base = route.get(index);
+                for (int[] offset : NEIGHBOURS) {
+                    BlockPos candidate = base.offset(offset[0], 0, offset[1]);
+                    if (!seen.add(candidate.asLong()) || isOnRoute(route, candidate)) continue;
+                    boolean safe = isSafeCandidate(trackedAlisa, candidate, mc);
+                    LevelRenderer.renderLineBox(pose, lines, new AABB(candidate).inflate(0.025D),
+                        safe ? 1.0F : 1.0F, safe ? 0.48F : 0.08F,
+                        safe ? 0.05F : 0.08F, 0.9F);
+                }
+            }
+
+            if (trackedAlisa.hasDebugTarget()) {
+                BlockPos target = trackedAlisa.getDebugTarget();
+                AABB marker = new AABB(target).inflate(0.08D);
+                LevelRenderer.renderLineBox(pose, lines, marker, 1.0F, 0.08F, 0.08F, 1.0F);
+                Vec3 center = new Vec3(target.getX() + 0.5D, target.getY() + 0.55D, target.getZ() + 0.5D);
+                line(lines, matrix, normalMatrix, center.add(-0.35D, 0.0D, -0.35D),
+                    center.add(0.35D, 0.0D, 0.35D), 1.0F, 0.08F, 0.08F);
+                line(lines, matrix, normalMatrix, center.add(-0.35D, 0.0D, 0.35D),
+                    center.add(0.35D, 0.0D, -0.35D), 1.0F, 0.08F, 0.08F);
+                Vec3 markerBottom = new Vec3(target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D);
+                Vec3 markerTop = new Vec3(target.getX() + 0.5D, target.getY() + 1.25D, target.getZ() + 0.5D);
+                line(lines, matrix, normalMatrix, markerBottom, markerTop, 1.0F, 0.08F, 0.08F);
+            }
         }
 
         // The viewing sector is rendered only when the independent vision layer is enabled.
@@ -307,6 +366,75 @@ public final class AlisaVisionDebug {
 
         mc.renderBuffers().bufferSource().endBatch(RenderType.lines());
         pose.popPose();
+    }
+
+
+    private static final int[][] NEIGHBOURS = {
+        {1, 0}, {-1, 0}, {0, 1}, {0, -1},
+        {1, 1}, {1, -1}, {-1, 1}, {-1, -1}
+    };
+
+    private static List<BlockPos> decodePath(String encoded) {
+        List<BlockPos> result = new ArrayList<>();
+        if (encoded == null || encoded.isEmpty()) return result;
+        for (String part : encoded.split(";")) {
+            String[] xyz = part.split(",");
+            if (xyz.length != 3) continue;
+            try {
+                result.add(new BlockPos(Integer.parseInt(xyz[0]), Integer.parseInt(xyz[1]),
+                    Integer.parseInt(xyz[2])));
+            } catch (NumberFormatException ignored) { }
+        }
+        return result;
+    }
+
+    private static boolean isOnRoute(List<BlockPos> route, BlockPos candidate) {
+        for (BlockPos node : route) if (node.equals(candidate)) return true;
+        return false;
+    }
+
+    private static boolean isSafeCandidate(AlisaEntity alisa, BlockPos feet, Minecraft mc) {
+        BlockPos support = feet.below();
+        BlockState supportState = mc.level.getBlockState(support);
+        if (supportState.getCollisionShape(mc.level, support).isEmpty()) return false;
+        BlockState feetState = mc.level.getBlockState(feet);
+        BlockState headState = mc.level.getBlockState(feet.above());
+        if (isDangerous(feetState) || isDangerous(headState) || isDangerous(supportState)) return false;
+        if (feetState.getFluidState().is(FluidTags.LAVA)
+            || headState.getFluidState().is(FluidTags.LAVA)
+            || supportState.getFluidState().is(FluidTags.LAVA)) return false;
+        double dx = feet.getX() + 0.5D - alisa.getX();
+        double dy = feet.getY() - alisa.getY();
+        double dz = feet.getZ() + 0.5D - alisa.getZ();
+        AABB moved = alisa.getBoundingBox().move(dx, dy, dz);
+        return mc.level.noCollision(alisa, moved);
+    }
+
+    private static boolean isDangerous(BlockState state) {
+        return state.is(net.minecraft.world.level.block.Blocks.FIRE)
+            || state.is(net.minecraft.world.level.block.Blocks.SOUL_FIRE)
+            || state.is(net.minecraft.world.level.block.Blocks.MAGMA_BLOCK)
+            || state.is(net.minecraft.world.level.block.Blocks.CACTUS)
+            || state.is(net.minecraft.world.level.block.Blocks.SWEET_BERRY_BUSH)
+            || state.is(net.minecraft.world.level.block.Blocks.CAMPFIRE)
+            || state.is(net.minecraft.world.level.block.Blocks.SOUL_CAMPFIRE);
+    }
+
+    private static int[] countPathBranches(AlisaEntity alisa, Minecraft mc) {
+        List<BlockPos> route = decodePath(alisa.getDebugPath());
+        java.util.Set<Long> seen = new java.util.HashSet<>();
+        int possible = 0;
+        int rejected = 0;
+        for (int index = 0; index < Math.min(route.size(), 24); index++) {
+            BlockPos base = route.get(index);
+            for (int[] offset : NEIGHBOURS) {
+                BlockPos candidate = base.offset(offset[0], 0, offset[1]);
+                if (!seen.add(candidate.asLong()) || isOnRoute(route, candidate)) continue;
+                if (isSafeCandidate(alisa, candidate, mc)) possible++;
+                else rejected++;
+            }
+        }
+        return new int[]{possible, rejected};
     }
 
     private static void line(VertexConsumer consumer, Matrix4f matrix, Matrix3f normalMatrix, Vec3 a, Vec3 b) {
