@@ -380,6 +380,9 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     /** Server navigation snapshot, synchronized for the optional client debug overlay. */
     private void syncDebugNavigation() {
         Path path = this.getNavigation().getPath();
+        // Keep the last natural-wander destination and route visible after arrival.
+        // A new navigation path replaces this snapshot; an explicit waypoint remains authoritative.
+        if (path == null && !hasTestWaypoint()) return;
         StringBuilder encoded = new StringBuilder();
         BlockPos target = null;
         if (path != null && path.getNodeCount() > 0) {
