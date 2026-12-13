@@ -56,11 +56,7 @@ public final class AlisaInputEvents {
             == org.lwjgl.glfw.GLFW.GLFW_PRESS;
         if (mc.player.getMainHandItem().is(ModItems.DISPLAYATOR.get())) {
             if (down && !displayatorHandled) {
-                if (mc.player.isShiftKeyDown()) {
-                    AlisaVisionDebug.toggleVision(mc.player);
-                } else {
-                    AlisaVisionDebug.togglePath(mc.player);
-                }
+                mc.setScreen(new AlisaDisplayatorScreen());
                 displayatorHandled = true;
             } else if (!down) {
                 displayatorHandled = false;
