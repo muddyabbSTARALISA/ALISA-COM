@@ -30,6 +30,7 @@ import net.minecraft.world.entity.TamableAnimal;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.level.pathfinder.BlockPathTypes;
+import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.core.BlockPos;
@@ -100,6 +101,12 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         SynchedEntityData.defineId(AlisaEntity.class, EntityDataSerializers.BLOCK_POS);
     private static final EntityDataAccessor<Boolean> DATA_TEST_WAYPOINT_ACTIVE =
         SynchedEntityData.defineId(AlisaEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<String> DATA_DEBUG_PATH =
+        SynchedEntityData.defineId(AlisaEntity.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<BlockPos> DATA_DEBUG_TARGET =
+        SynchedEntityData.defineId(AlisaEntity.class, EntityDataSerializers.BLOCK_POS);
+    private static final EntityDataAccessor<Boolean> DATA_HAS_DEBUG_TARGET =
+        SynchedEntityData.defineId(AlisaEntity.class, EntityDataSerializers.BOOLEAN);
     private int selectedHotbarSlot = 0;
     private final AnimatableInstanceCache geoCache = GeckoLibUtil.createInstanceCache(this);
     private boolean teleportEnabled = true;
@@ -116,6 +123,9 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         this.entityData.define(DATA_HAS_TEST_WAYPOINT, false);
         this.entityData.define(DATA_TEST_WAYPOINT, BlockPos.ZERO);
         this.entityData.define(DATA_TEST_WAYPOINT_ACTIVE, false);
+        this.entityData.define(DATA_DEBUG_PATH, "");
+        this.entityData.define(DATA_DEBUG_TARGET, BlockPos.ZERO);
+        this.entityData.define(DATA_HAS_DEBUG_TARGET, false);
     }
 
     @Override
@@ -219,7 +229,9 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     @Override
     public void tick() {
         super.tick();
-        if (this.level().isClientSide || !this.isTame()) return;
+        if (this.level().isClientSide) return;
+        if (this.tickCount % 4 == 0) syncDebugNavigation();
+        if (!this.isTame()) return;
 
         Entity owner = this.getOwner();
         if (!(owner instanceof Player player)) return;
@@ -344,6 +356,49 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         public void stop() {
             navigation.stop();
         }
+    }
+
+
+    /** Server navigation snapshot, synchronized for the optional client debug overlay. */
+    private void syncDebugNavigation() {
+        Path path = this.getNavigation().getPath();
+        StringBuilder encoded = new StringBuilder();
+        BlockPos target = null;
+        if (path != null && path.getNodeCount() > 0) {
+            int count = Math.min(path.getNodeCount(), 48);
+            for (int index = 0; index < count; index++) {
+                BlockPos node = path.getNode(index).asBlockPos();
+                if (encoded.length() > 0) encoded.append(';');
+                encoded.append(node.getX()).append(',').append(node.getY()).append(',').append(node.getZ());
+            }
+            target = path.getTarget();
+        }
+        if (hasTestWaypoint()) {
+            target = getTestWaypoint();
+        }
+        String nextPath = encoded.toString();
+        if (!nextPath.equals(this.entityData.get(DATA_DEBUG_PATH))) {
+            this.entityData.set(DATA_DEBUG_PATH, nextPath);
+        }
+        boolean hasTarget = target != null;
+        if (this.entityData.get(DATA_HAS_DEBUG_TARGET) != hasTarget) {
+            this.entityData.set(DATA_HAS_DEBUG_TARGET, hasTarget);
+        }
+        if (hasTarget && !target.equals(this.entityData.get(DATA_DEBUG_TARGET))) {
+            this.entityData.set(DATA_DEBUG_TARGET, target.immutable());
+        }
+    }
+
+    public String getDebugPath() {
+        return this.entityData.get(DATA_DEBUG_PATH);
+    }
+
+    public boolean hasDebugTarget() {
+        return this.entityData.get(DATA_HAS_DEBUG_TARGET);
+    }
+
+    public BlockPos getDebugTarget() {
+        return this.entityData.get(DATA_DEBUG_TARGET);
     }
 
     public boolean isTeleportEnabled() { return teleportEnabled; }
