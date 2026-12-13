@@ -311,6 +311,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
 
     private final class AlisaWaypointGoal extends Goal {
         private int repathDelay;
+        private int failedPathAttempts;
 
         private AlisaWaypointGoal() {
             this.setFlags(EnumSet.of(Goal.Flag.MOVE));
@@ -329,6 +330,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         @Override
         public void start() {
             repathDelay = 0;
+            failedPathAttempts = 0;
             moveToWaypoint();
         }
 
@@ -349,7 +351,23 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         private void moveToWaypoint() {
             if (!hasActiveTestWaypoint()) return;
             BlockPos target = getTestWaypoint();
-            navigation.moveTo(target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D, 0.5D);
+            Path planned = navigation.createPath(target, 0);
+            if (planned == null || !planned.canReach()) {
+                failedPathAttempts++;
+                if (failedPathAttempts >= 3) {
+                    entityData.set(DATA_HAS_TEST_WAYPOINT, false);
+                    entityData.set(DATA_TEST_WAYPOINT_ACTIVE, false);
+                    navigation.stop();
+                    Entity owner = getOwner();
+                    if (owner instanceof Player player) {
+                        player.displayClientMessage(Component.literal(
+                            "Аля отменила конечную точку: безопасный маршрут не найден."), false);
+                    }
+                }
+                return;
+            }
+            failedPathAttempts = 0;
+            navigation.moveTo(planned, 0.5D);
         }
 
         @Override
