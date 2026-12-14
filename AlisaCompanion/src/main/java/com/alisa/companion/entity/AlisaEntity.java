@@ -175,10 +175,9 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         this.setPathfindingMalus(BlockPathTypes.WATER, 8.0F);
         this.setPathfindingMalus(BlockPathTypes.WATER_BORDER, 4.0F);
 
-        // Люки должны участвовать в поиске пути. Фактическая коллизия блока
-        // всё равно проверяется навигацией: закрытый люк преграждает проход,
-        // открытый не должен классифицироваться как непроходимая дверь.
-        this.setPathfindingMalus(BlockPathTypes.TRAPDOOR, 0.0F);
+        // До внедрения проверки свойства OPEN запрещаем путь через любые люки:
+        // это консервативнее, чем разрешить Алисе шагнуть над открытым проёмом.
+        this.setPathfindingMalus(BlockPathTypes.TRAPDOOR, -1.0F);
 
         // Рыхлый снег не является безопасной опорой для обычного маршрута.
         this.setPathfindingMalus(BlockPathTypes.POWDER_SNOW, -1.0F);
