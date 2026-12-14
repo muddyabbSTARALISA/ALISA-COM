@@ -167,12 +167,21 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
 
     public AlisaEntity(EntityType<? extends TamableAnimal> type, Level level) {
         super(type, level);
-        // Разрешаем Але уверенно подниматься на блок высотой в один блок.
+        // Алиса может преодолевать ступени до одного блока; прыжок к следующему
+        // узлу маршрута дополнительно инициируется в tick(), когда это действительно нужно.
         this.setMaxUpStep(1.0F);
 
-        // Настройки навигации: вода нежелательна, но остаётся запасным маршрутом.
+        // Вода нежелательна, но остаётся запасным маршрутом.
         this.setPathfindingMalus(BlockPathTypes.WATER, 8.0F);
         this.setPathfindingMalus(BlockPathTypes.WATER_BORDER, 4.0F);
+
+        // Люки должны участвовать в поиске пути. Фактическая коллизия блока
+        // всё равно проверяется навигацией: закрытый люк преграждает проход,
+        // открытый не должен классифицироваться как непроходимая дверь.
+        this.setPathfindingMalus(BlockPathTypes.TRAPDOOR, 0.0F);
+
+        // Рыхлый снег не является безопасной опорой для обычного маршрута.
+        this.setPathfindingMalus(BlockPathTypes.POWDER_SNOW, -1.0F);
 
         // Опасные поверхности исключаются из обычных маршрутов.
         this.setPathfindingMalus(BlockPathTypes.LAVA, -1.0F);
@@ -230,6 +239,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     public void tick() {
         super.tick();
         if (this.level().isClientSide) return;
+        tryJumpTowardNextPathNode();
         if (this.tickCount % 4 == 0) syncDebugNavigation();
         if (!this.isTame()) return;
 
@@ -259,6 +269,26 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         if (now - lastQuestOfferTime >= AUTO_QUEST_OFFER_TICKS) {
             lastQuestOfferTime = now;
             startQuest(player, false);
+        }
+    }
+
+    /**
+     * Ground navigation can calculate a one-block ascent but, depending on the
+     * current movement state, the normal move controller may not start the jump
+     * soon enough. Trigger it only when the next real path node is higher and
+     * close enough to be the immediate obstacle.
+     */
+    private void tryJumpTowardNextPathNode() {
+        if (!this.onGround() || this.isInWaterOrBubble() || this.isPassenger()) return;
+        Path path = this.getNavigation().getPath();
+        if (path == null || path.isDone()) return;
+        net.minecraft.world.level.pathfinder.Node next = path.getNextNode();
+        if (next == null || next.y <= this.blockPosition().getY()
+            || next.y - this.blockPosition().getY() > 1) return;
+        double dx = next.x + 0.5D - this.getX();
+        double dz = next.z + 0.5D - this.getZ();
+        if (dx * dx + dz * dz <= 2.25D) {
+            this.getJumpControl().jump();
         }
     }
 
