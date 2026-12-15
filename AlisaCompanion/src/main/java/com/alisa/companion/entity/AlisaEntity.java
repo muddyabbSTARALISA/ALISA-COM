@@ -21,6 +21,9 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.Pose;
+import net.minecraft.world.entity.EntityDimensions;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
@@ -62,6 +65,13 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     private static final long GIFT_COOLDOWN_TICKS = 600L; // 30 секунд, чтобы отношения можно было проверять без долгого ожидания.
     private static final double FOLLOW_SPEED = 0.34D;
     private static final double WANDER_SPEED = 0.22D;
+
+    // Fixed gameplay hitbox: cosmetic hair, clothing and accessories do not affect it.
+    // Minecraft uses a square horizontal EntityDimensions footprint, so 12 px is used on X and Z.
+    private static final float ALISA_HITBOX_WIDTH = 0.75F; // 12 / 16 blocks
+    private static final float ALISA_STANDING_HEIGHT = 1.73F; // slightly above the 1.575-block model estimate
+    private static final float ALISA_CROUCHING_HEIGHT = 1.46F; // rounded agreed crouch size
+    private static final float ALISA_CRAWLING_HEIGHT = 0.55F; // rounded agreed crawl size
 
     private static final String QUEST_TYPE_TAG = "AlisaQuestType";
     private static final String QUEST_ITEM_TAG = "AlisaQuestItem";
@@ -144,7 +154,8 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
                 if (this.isOrderedToSit()) {
                     return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.sit"));
                 }
-                if (this.isShiftKeyDown()) {
+                if (this.isShiftKeyDown() || this.getPose() == Pose.CROUCHING
+                    || this.getPose() == Pose.SWIMMING) {
                     return state.setAndContinue(RawAnimation.begin().thenLoop("animation.alisa.sneak"));
                 }
                 if (state.isMoving()) {
@@ -163,6 +174,13 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     @Override
     public AnimatableInstanceCache getAnimatableInstanceCache() {
         return this.geoCache;
+    }
+
+    @Override
+    public EntityDimensions getDimensions(Pose pose) {
+        float height = pose == Pose.SWIMMING ? ALISA_CRAWLING_HEIGHT
+            : pose == Pose.CROUCHING ? ALISA_CROUCHING_HEIGHT : ALISA_STANDING_HEIGHT;
+        return EntityDimensions.scalable(ALISA_HITBOX_WIDTH, height);
     }
 
     public AlisaEntity(EntityType<? extends TamableAnimal> type, Level level) {
@@ -204,7 +222,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     public static AttributeSupplier.Builder createAttributes() {
         return Mob.createMobAttributes()
             .add(Attributes.MAX_HEALTH, 24.0D)
-            .add(Attributes.MOVEMENT_SPEED, 0.5D)
+            .add(Attributes.MOVEMENT_SPEED, 0.25D)
             .add(Attributes.FOLLOW_RANGE, 28.0D);
     }
 
@@ -238,6 +256,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     public void tick() {
         super.tick();
         if (this.level().isClientSide) return;
+        updateAutomaticPosture();
         tryJumpTowardNextPathNode();
         if (this.tickCount % 4 == 0) syncDebugNavigation();
         if (!this.isTame()) return;
@@ -269,6 +288,67 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
             lastQuestOfferTime = now;
             startQuest(player, false);
         }
+    }
+
+    /**
+     * Automatically chooses the smallest posture that clears both the current
+     * space and the next nearby path node. This is server-side so the pose and
+     * its real collision dimensions are synchronized to clients.
+     */
+    private void updateAutomaticPosture() {
+        if (this.isPassenger() || this.isSleeping() || this.isOrderedToSit()
+            || this.isInWaterOrBubble()) {
+            return;
+        }
+
+        double probeX = this.getX();
+        double probeY = this.getY();
+        double probeZ = this.getZ();
+        Path path = this.getNavigation().getPath();
+        if (path != null && !path.isDone()) {
+            net.minecraft.world.level.pathfinder.Node next = path.getNextNode();
+            if (next != null) {
+                double dx = next.x + 0.5D - this.getX();
+                double dz = next.z + 0.5D - this.getZ();
+                if (dx * dx + dz * dz <= 4.0D) {
+                    probeX = next.x + 0.5D;
+                    probeY = next.y;
+                    probeZ = next.z + 0.5D;
+                }
+            }
+        }
+
+        boolean standingFits = canFitAt(this.getX(), this.getY(), this.getZ(), ALISA_STANDING_HEIGHT)
+            && canFitAt(probeX, probeY, probeZ, ALISA_STANDING_HEIGHT);
+        boolean crouchingFits = canFitAt(this.getX(), this.getY(), this.getZ(), ALISA_CROUCHING_HEIGHT)
+            && canFitAt(probeX, probeY, probeZ, ALISA_CROUCHING_HEIGHT);
+        boolean crawlingFits = canFitAt(this.getX(), this.getY(), this.getZ(), ALISA_CRAWLING_HEIGHT)
+            && canFitAt(probeX, probeY, probeZ, ALISA_CRAWLING_HEIGHT);
+
+        Pose desiredPose;
+        if (standingFits) {
+            desiredPose = Pose.STANDING;
+        } else if (crouchingFits) {
+            desiredPose = Pose.CROUCHING;
+        } else if (crawlingFits) {
+            desiredPose = Pose.SWIMMING;
+        } else {
+            // Do not force a larger hitbox into a space that cannot fit it.
+            return;
+        }
+
+        if (this.getPose() != desiredPose) {
+            this.setPose(desiredPose);
+        }
+    }
+
+    private boolean canFitAt(double x, double feetY, double z, float height) {
+        double halfWidth = ALISA_HITBOX_WIDTH / 2.0D;
+        AABB candidate = new AABB(
+            x - halfWidth, feetY, z - halfWidth,
+            x + halfWidth, feetY + height, z + halfWidth
+        );
+        return this.level().noCollision(this, candidate);
     }
 
     /**
