@@ -37,6 +37,7 @@ import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.entity.ai.goal.Goal;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import java.util.EnumSet;
 import net.minecraft.world.entity.ai.goal.FollowOwnerGoal;
 import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
@@ -120,6 +121,8 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     private int selectedHotbarSlot = 0;
     private final AnimatableInstanceCache geoCache = GeckoLibUtil.createInstanceCache(this);
     private boolean teleportEnabled = true;
+    // Last walkable node of the active player-placed waypoint route.
+    private BlockPos waypointStandNode;
     private long lastFoodQuestTime = Long.MIN_VALUE;
     private long lastArmorQuestTime = Long.MIN_VALUE;
     private long lastDecorQuestTime = Long.MIN_VALUE;
@@ -257,7 +260,6 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         super.tick();
         if (this.level().isClientSide) return;
         updateAutomaticPosture();
-        tryJumpTowardNextPathNode();
         if (this.tickCount % 4 == 0) syncDebugNavigation();
         if (!this.isTame()) return;
 
@@ -415,6 +417,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
 
     private void finishTestWaypoint() {
         this.entityData.set(DATA_TEST_WAYPOINT_ACTIVE, false);
+        this.waypointStandNode = null;
         this.navigation.stop();
     }
 
@@ -440,32 +443,50 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         public void start() {
             repathDelay = 0;
             failedPathAttempts = 0;
+            waypointStandNode = null;
             moveToWaypoint();
         }
 
         @Override
         public void tick() {
             if (!hasActiveTestWaypoint()) return;
-            BlockPos target = getTestWaypoint();
-            if (distanceToSqr(target.getX() + 0.5D, target.getY(), target.getZ() + 0.5D) <= 1.5D) {
+
+            // A waypoint is complete only when Alisa is grounded on a full,
+            // walkable support block near the actual final path node.
+            if (isAtWaypointStandNode()) {
                 finishTestWaypoint();
                 return;
             }
-            if (navigation.isDone() && ++repathDelay >= 40) {
+
+            if (navigation.isDone() && ++repathDelay >= 10) {
                 repathDelay = 0;
                 moveToWaypoint();
             }
+        }
+
+        private boolean isAtWaypointStandNode() {
+            if (waypointStandNode == null || !onGround()) return false;
+
+            double dx = getX() - (waypointStandNode.getX() + 0.5D);
+            double dz = getZ() - (waypointStandNode.getZ() + 0.5D);
+            if (dx * dx + dz * dz > 0.16D) return false;
+            if (Math.abs(getY() - waypointStandNode.getY()) > 0.30D) return false;
+
+            BlockPos support = waypointStandNode.below();
+            return level().getBlockState(support)
+                .isFaceSturdy(level(), support, Direction.UP);
         }
 
         private void moveToWaypoint() {
             if (!hasActiveTestWaypoint()) return;
             BlockPos target = getTestWaypoint();
             Path planned = navigation.createPath(target, 0);
-            if (planned == null || !planned.canReach()) {
+            if (planned == null || !planned.canReach() || planned.getNodeCount() == 0) {
                 failedPathAttempts++;
                 if (failedPathAttempts >= 3) {
                     entityData.set(DATA_HAS_TEST_WAYPOINT, false);
                     entityData.set(DATA_TEST_WAYPOINT_ACTIVE, false);
+                    waypointStandNode = null;
                     navigation.stop();
                     Entity owner = getOwner();
                     if (owner instanceof Player player) {
@@ -475,13 +496,18 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
                 }
                 return;
             }
+
             failedPathAttempts = 0;
-            navigation.moveTo(planned, 0.5D);
+            waypointStandNode = planned.getNode(planned.getNodeCount() - 1).asBlockPos().immutable();
+            // 0.5 made waypoint travel unnecessarily slow; 1.0 uses the mob's
+            // configured movement speed without multiplying it by an extra penalty.
+            navigation.moveTo(planned, 1.0D);
         }
 
         @Override
         public void stop() {
             navigation.stop();
+            if (!hasActiveTestWaypoint()) waypointStandNode = null;
         }
     }
 
