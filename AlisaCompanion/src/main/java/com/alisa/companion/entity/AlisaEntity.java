@@ -268,7 +268,10 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
 
         // Если Аля сильно отстала, она пытается безопасно переместиться рядом с владельцем.
         // Закреплённую Алю не телепортируем.
-        if (teleportEnabled && !this.isOrderedToSit() && this.distanceToSqr(player) > 144.0D) {
+        // A player waypoint is an explicit movement command: never interrupt it
+        // by teleporting Alisa back toward the owner while she is following the route.
+        if (teleportEnabled && !hasActiveTestWaypoint() && !this.isOrderedToSit()
+            && this.distanceToSqr(player) > 144.0D) {
             for (int attempt = 0; attempt < 8; attempt++) {
                 double offsetX = (this.random.nextDouble() - 0.5D) * 4.0D;
                 double offsetZ = (this.random.nextDouble() - 0.5D) * 4.0D;
