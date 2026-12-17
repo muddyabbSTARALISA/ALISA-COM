@@ -375,7 +375,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
                     scanTargetPitch = 0.0F;
                 }
                 case 1 -> {
-                    scanTargetYaw = bodyYaw - 90.0F;
+                    scanTargetYaw = bodyYaw - 180.0F;
                     scanTargetPitch = 0.0F;
                 }
                 case 2 -> {
@@ -387,7 +387,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
                     scanTargetPitch = 0.0F;
                 }
                 case 4 -> {
-                    scanTargetYaw = this.yBodyRot + 90.0F;
+                    scanTargetYaw = this.yBodyRot + 180.0F;
                     scanTargetPitch = 0.0F;
                 }
                 case 5 -> {
@@ -407,17 +407,20 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
             this.getYHeadRot(), scanTargetYaw, 7.0F);
         float relativeYaw = net.minecraft.util.Mth.wrapDegrees(nextHeadYaw - this.yBodyRot);
 
-        // Let the body catch up only when the head reaches its side limit.
+        // Clamp the head to exactly +/-90 degrees. Once it reaches the limit,
+        // rotate the body underneath it so the gaze can continue farther.
         if (relativeYaw > 90.0F) {
-            float bodyTarget = nextHeadYaw - 90.0F;
-            float nextBodyYaw = net.minecraft.util.Mth.approachDegrees(this.yBodyRot, bodyTarget, 4.0F);
+            float nextBodyYaw = net.minecraft.util.Mth.approachDegrees(
+                this.yBodyRot, scanTargetYaw - 90.0F, 4.0F);
             this.setYRot(nextBodyYaw);
             this.yBodyRot = nextBodyYaw;
+            nextHeadYaw = nextBodyYaw + 90.0F;
         } else if (relativeYaw < -90.0F) {
-            float bodyTarget = nextHeadYaw + 90.0F;
-            float nextBodyYaw = net.minecraft.util.Mth.approachDegrees(this.yBodyRot, bodyTarget, 4.0F);
+            float nextBodyYaw = net.minecraft.util.Mth.approachDegrees(
+                this.yBodyRot, scanTargetYaw + 90.0F, 4.0F);
             this.setYRot(nextBodyYaw);
             this.yBodyRot = nextBodyYaw;
+            nextHeadYaw = nextBodyYaw - 90.0F;
         }
 
         this.setYHeadRot(nextHeadYaw);
