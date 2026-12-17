@@ -467,6 +467,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         Map<Long, Boolean> visibleNow = new LinkedHashMap<>();
         double minDot = Math.cos(Math.toRadians(60.0D));
 
+        scanRays:
         for (int yawOffset = -60; yawOffset <= 60; yawOffset += 15) {
             for (int pitchOffset = -60; pitchOffset <= 60; pitchOffset += 15) {
                 float rayPitch = net.minecraft.util.Mth.clamp(basePitch + pitchOffset, -90.0F, 90.0F);
@@ -480,6 +481,8 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
                 if (direction.dot(forward) < minDot) continue;
 
                 for (double distance = 0.25D; distance <= 32.0D; distance += 0.25D) {
+                    // Bound the synchronized snapshot so it always fits safely in entity data.
+                    if (visibleNow.size() >= 256) break scanRays;
                     BlockPos pos = BlockPos.containing(eye.add(direction.scale(distance)));
                     if (!this.level().hasChunkAt(pos)) break;
                     var state = this.level().getBlockState(pos);
