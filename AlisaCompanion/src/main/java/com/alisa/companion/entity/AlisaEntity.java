@@ -125,6 +125,13 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     private BlockPos waypointStandNode;
     // Prevent repeated jump commands for the same elevated route node.
     private BlockPos lastWaypointJumpNode;
+
+    // Autonomous head scan. Yaw is a world-space target; the body follows
+    // when the head reaches its +/-90 degree horizontal limit.
+    private float scanTargetYaw;
+    private float scanTargetPitch;
+    private int scanPhaseTicks;
+    private int scanPhase;
     private long lastFoodQuestTime = Long.MIN_VALUE;
     private long lastArmorQuestTime = Long.MIN_VALUE;
     private long lastDecorQuestTime = Long.MIN_VALUE;
@@ -262,6 +269,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         super.tick();
         if (this.level().isClientSide) return;
         updateAutomaticPosture();
+        updateAutonomousHeadLook();
         tryJumpTowardNextPathNode();
         if (this.tickCount % 4 == 0) syncDebugNavigation();
         if (!this.isTame()) return;
@@ -348,6 +356,73 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         if (this.getPose() != desiredPose) {
             this.setPose(desiredPose);
         }
+    }
+
+    /**
+     * Slowly scans the surroundings while walking or standing. The head may
+     * pitch through the full +/-90 degree range. Horizontally, the body turns
+     * only after the head reaches its +/-90 degree limit.
+     */
+    private void updateAutonomousHeadLook() {
+        if (this.isSleeping() || this.isOrderedToSit() || this.isPassenger()) return;
+
+        if (scanPhaseTicks <= 0) {
+            scanPhase = (scanPhase + 1) % 7;
+            float bodyYaw = this.yBodyRot;
+            switch (scanPhase) {
+                case 0 -> {
+                    scanTargetYaw = bodyYaw;
+                    scanTargetPitch = 0.0F;
+                }
+                case 1 -> {
+                    scanTargetYaw = bodyYaw - 90.0F;
+                    scanTargetPitch = 0.0F;
+                }
+                case 2 -> {
+                    scanTargetYaw = this.yBodyRot;
+                    scanTargetPitch = -90.0F;
+                }
+                case 3 -> {
+                    scanTargetYaw = this.yBodyRot;
+                    scanTargetPitch = 0.0F;
+                }
+                case 4 -> {
+                    scanTargetYaw = this.yBodyRot + 90.0F;
+                    scanTargetPitch = 0.0F;
+                }
+                case 5 -> {
+                    scanTargetYaw = this.yBodyRot;
+                    scanTargetPitch = 90.0F;
+                }
+                default -> {
+                    scanTargetYaw = this.yBodyRot;
+                    scanTargetPitch = 0.0F;
+                }
+            }
+            scanPhaseTicks = 45;
+        }
+        scanPhaseTicks--;
+
+        float nextHeadYaw = net.minecraft.util.Mth.approachDegrees(
+            this.getYHeadRot(), scanTargetYaw, 7.0F);
+        float relativeYaw = net.minecraft.util.Mth.wrapDegrees(nextHeadYaw - this.yBodyRot);
+
+        // Let the body catch up only when the head reaches its side limit.
+        if (relativeYaw > 90.0F) {
+            float bodyTarget = nextHeadYaw - 90.0F;
+            float nextBodyYaw = net.minecraft.util.Mth.approachDegrees(this.yBodyRot, bodyTarget, 4.0F);
+            this.setYRot(nextBodyYaw);
+            this.yBodyRot = nextBodyYaw;
+        } else if (relativeYaw < -90.0F) {
+            float bodyTarget = nextHeadYaw + 90.0F;
+            float nextBodyYaw = net.minecraft.util.Mth.approachDegrees(this.yBodyRot, bodyTarget, 4.0F);
+            this.setYRot(nextBodyYaw);
+            this.yBodyRot = nextBodyYaw;
+        }
+
+        this.setYHeadRot(nextHeadYaw);
+        float nextPitch = net.minecraft.util.Mth.approachDegrees(this.getXRot(), scanTargetPitch, 5.0F);
+        this.setXRot(net.minecraft.util.Mth.clamp(nextPitch, -90.0F, 90.0F));
     }
 
     private boolean canFitAt(double x, double feetY, double z, float height) {
@@ -442,6 +517,11 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     private final class AlisaWaypointGoal extends Goal {
         private int repathDelay;
         private int failedPathAttempts;
+        private int noProgressTicks;
+        private int progressCheckTicks;
+        private double lastProgressX;
+        private double lastProgressZ;
+        private boolean waitingForRouteNotice;
 
         private AlisaWaypointGoal() {
             this.setFlags(EnumSet.of(Goal.Flag.MOVE));
@@ -461,6 +541,11 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         public void start() {
             repathDelay = 0;
             failedPathAttempts = 0;
+            noProgressTicks = 0;
+            progressCheckTicks = 0;
+            lastProgressX = getX();
+            lastProgressZ = getZ();
+            waitingForRouteNotice = false;
             waypointStandNode = null;
             lastWaypointJumpNode = null;
             moveToWaypoint();
@@ -477,7 +562,30 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
                 return;
             }
 
-            if (navigation.isDone() && ++repathDelay >= 10) {
+            // A brief full stop must not silently finish or cancel the command.
+            // If the mob has made no meaningful progress, discard the stale path
+            // and calculate it again while keeping the original destination.
+            if (++progressCheckTicks >= 20) {
+                progressCheckTicks = 0;
+                double dx = getX() - lastProgressX;
+                double dz = getZ() - lastProgressZ;
+                if (dx * dx + dz * dz < 0.0064D && !navigation.isDone()) {
+                    noProgressTicks += 20;
+                } else {
+                    noProgressTicks = 0;
+                    lastProgressX = getX();
+                    lastProgressZ = getZ();
+                }
+            }
+
+            if (noProgressTicks >= 40) {
+                noProgressTicks = 0;
+                lastProgressX = getX();
+                lastProgressZ = getZ();
+                navigation.stop();
+                lastWaypointJumpNode = null;
+                moveToWaypoint();
+            } else if (navigation.isDone() && ++repathDelay >= 10) {
                 repathDelay = 0;
                 moveToWaypoint();
             }
@@ -502,21 +610,25 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
             Path planned = navigation.createPath(target, 0);
             if (planned == null || !planned.canReach() || planned.getNodeCount() == 0) {
                 failedPathAttempts++;
-                if (failedPathAttempts >= 3) {
-                    entityData.set(DATA_HAS_TEST_WAYPOINT, false);
-                    entityData.set(DATA_TEST_WAYPOINT_ACTIVE, false);
-                    waypointStandNode = null;
-                    navigation.stop();
+                // Keep the user's destination alive. Unloaded chunks, temporary
+                // obstruction or a short-lived failed search must not erase it.
+                if (failedPathAttempts >= 3 && !waitingForRouteNotice) {
+                    waitingForRouteNotice = true;
                     Entity owner = getOwner();
                     if (owner instanceof Player player) {
                         player.displayClientMessage(Component.literal(
-                            "Аля отменила конечную точку: безопасный маршрут не найден."), false);
+                            "Аля пока не видит безопасный путь. Она продолжит осмотр и попробует снова."), false);
                     }
                 }
+                repathDelay = -30;
                 return;
             }
 
             failedPathAttempts = 0;
+            waitingForRouteNotice = false;
+            noProgressTicks = 0;
+            lastProgressX = getX();
+            lastProgressZ = getZ();
             waypointStandNode = planned.getNode(planned.getNodeCount() - 1).asBlockPos().immutable();
             lastWaypointJumpNode = null;
             // 0.5 made waypoint travel unnecessarily slow; 1.0 uses the mob's
