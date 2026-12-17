@@ -502,7 +502,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
                     BlockPos pos = BlockPos.containing(eye.add(direction.scale(distance)));
                     if (!this.level().hasChunkAt(pos)) break;
                     var state = this.level().getBlockState(pos);
-                    visibleNow.put(pos.asLong(), createVisionCell(pos, state, this.level().getGameTime()));
+                    visibleNow.put(pos.asLong(), createVisionCell(pos, state, this.level(), this.level().getGameTime()));
 
                     // Opaque blocks stop a ray; transparent/non-occluding blocks and air
                     // remain observations, so a later planner can distinguish known space
@@ -542,18 +542,20 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
 
         // Publish the bounded persistent memory separately from the latest scan.
         StringBuilder remembered = new StringBuilder();
-        for (Long packedPos : visionMemory.keySet()) {
+        for (Map.Entry<Long, VisionCell> entry : visionMemory.entrySet()) {
+            if (entry.getValue().kind() == VISION_AIR) continue;
             if (remembered.length() > 0) remembered.append(',');
-            remembered.append(packedPos);
+            remembered.append(entry.getKey());
         }
         this.entityData.set(DATA_VISION_MEMORY, remembered.toString());
 
         // Keep the network snapshot smaller than the persistent memory. The complete
         // bounded map remains server-side and is written to entity NBT.
         StringBuilder cells = new StringBuilder();
-        int syncedCells = 0;
-        for (Map.Entry<Long, VisionCell> entry : visionMemory.entrySet()) {
-            if (syncedCells++ >= VISION_SYNC_LIMIT) break;
+        List<Map.Entry<Long, VisionCell>> recentCells = new ArrayList<>(visionMemory.entrySet());
+        int firstRecentCell = Math.max(0, recentCells.size() - VISION_SYNC_LIMIT);
+        for (int i = firstRecentCell; i < recentCells.size(); i++) {
+            Map.Entry<Long, VisionCell> entry = recentCells.get(i);
             VisionCell cell = entry.getValue();
             if (cells.length() > 0) cells.append(';');
             cells.append(entry.getKey()).append('|').append(cell.kind()).append('|')
