@@ -37,7 +37,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Temporary client-side vision prototype for testing Alisa's forward view. */
+/** Client visualization of Alisa's server-authoritative vision scan. */
 @Mod.EventBusSubscriber(modid = AlisaCompanion.MOD_ID, value = Dist.CLIENT, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class AlisaVisionDebug {
     private static final double RANGE = 32.0D;
@@ -153,43 +153,20 @@ public final class AlisaVisionDebug {
         Map<String, Integer> entityCounts = new LinkedHashMap<>();
         int airCells = 0;
 
-        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
-        int minX = Mth.floor(eye.x - RANGE), maxX = Mth.floor(eye.x + RANGE);
-        int minY = Mth.floor(eye.y - VERTICAL_RANGE), maxY = Mth.floor(eye.y + VERTICAL_RANGE);
-        int minZ = Mth.floor(eye.z - RANGE), maxZ = Mth.floor(eye.z + RANGE);
+        for (BlockPos visiblePos : alisa.getVisionBlockPositions()) {
+            if (!mc.level.hasChunkAt(visiblePos)) continue;
+            BlockState state = mc.level.getBlockState(visiblePos);
+            if (state.isAir()) continue;
 
-        for (int x = minX; x <= maxX; x++) {
-            for (int y = minY; y <= maxY; y++) {
-                for (int z = minZ; z <= maxZ; z++) {
-                    cursor.set(x, y, z);
-                    Vec3 center = Vec3.atCenterOf(cursor);
-                    Vec3 delta = center.subtract(eye);
-                    double distanceSqr = delta.lengthSqr();
-                    if (distanceSqr < 0.01D || distanceSqr > RANGE * RANGE) continue;
-                    if (delta.normalize().dot(forward) < HALF_ANGLE_COS) continue;
+            String name = state.getBlock().getName().getString();
+            blockCounts.merge(name, 1, Integer::sum);
+            blockKinds.merge(classifyBlock(state, mc, visiblePos), 1, Integer::sum);
 
-                    BlockState state = mc.level.getBlockState(cursor);
-                    if (state.isAir()) {
-                        airCells++;
-                        continue;
-                    }
-
-                    BlockHitResult hit = mc.level.clip(new ClipContext(eye, center,
-                        ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, alisa));
-                    if (hit.getType() == HitResult.Type.BLOCK
-                        && hit.getBlockPos().distSqr(cursor) > 0.01D) continue;
-
-                    String name = state.getBlock().getName().getString();
-                    blockCounts.merge(name, 1, Integer::sum);
-                    blockKinds.merge(classifyBlock(state, mc, cursor), 1, Integer::sum);
-
-                    VoxelShape outlineShape = state.getShape(mc.level, cursor);
-                    AABB blockFrame = outlineShape.isEmpty()
-                        ? new AABB(cursor)
-                        : outlineShape.bounds().move(cursor);
-                    BLOCK_FRAMES.add(blockFrame.inflate(0.002D));
-                }
-            }
+            VoxelShape outlineShape = state.getShape(mc.level, visiblePos);
+            AABB blockFrame = outlineShape.isEmpty()
+                ? new AABB(visiblePos)
+                : outlineShape.bounds().move(visiblePos);
+            BLOCK_FRAMES.add(blockFrame.inflate(0.002D));
         }
 
         for (Entity entity : mc.level.getEntities(alisa, alisa.getBoundingBox().inflate(RANGE),
@@ -239,7 +216,7 @@ public final class AlisaVisionDebug {
 
     private static String buildReport(Map<String, Integer> blocks, Map<String, Integer> kinds,
                                       Map<String, Integer> entities, int airCells) {
-        StringBuilder out = new StringBuilder("[ALISA VISION] Радиус 32 | сектор 120°\nТИПЫ БЛОКОВ: ");
+        StringBuilder out = new StringBuilder("[ALISA VISION] Радиус 32 | сектор 120° | данные сервера\nТИПЫ БЛОКОВ: ");
         if (kinds.isEmpty()) out.append("нет");
         else appendCounts(out, kinds);
         out.append("\nВОЗДУШНЫЕ ЯЧЕЙКИ: ").append(airCells);
