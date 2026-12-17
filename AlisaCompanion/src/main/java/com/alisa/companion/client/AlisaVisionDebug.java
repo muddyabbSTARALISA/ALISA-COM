@@ -183,7 +183,7 @@ public final class AlisaVisionDebug {
 
         if (++reportTicker >= REPORT_INTERVAL) {
             reportTicker = 0;
-            mc.player.displayClientMessage(Component.literal(buildReport(blockCounts, blockKinds, entityCounts, airCells)), false);
+            mc.player.displayClientMessage(Component.literal(buildReport(blockCounts, blockKinds, entityCounts)), false);
         }
     }
 
@@ -215,11 +215,10 @@ public final class AlisaVisionDebug {
     }
 
     private static String buildReport(Map<String, Integer> blocks, Map<String, Integer> kinds,
-                                      Map<String, Integer> entities, int airCells) {
+                                      Map<String, Integer> entities) {
         StringBuilder out = new StringBuilder("[ALISA VISION] Радиус 32 | сектор 120° | данные сервера\nТИПЫ БЛОКОВ: ");
         if (kinds.isEmpty()) out.append("нет");
         else appendCounts(out, kinds);
-        out.append("\nВОЗДУШНЫЕ ЯЧЕЙКИ: ").append(airCells);
         out.append("\nБЛОКИ: ");
         if (blocks.isEmpty()) out.append("ничего");
         else appendCounts(out, blocks);
