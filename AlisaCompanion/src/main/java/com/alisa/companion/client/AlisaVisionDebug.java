@@ -47,6 +47,7 @@ public final class AlisaVisionDebug {
     private static final int REPORT_INTERVAL = 40;
 
     private static final List<AABB> BLOCK_FRAMES = new ArrayList<>();
+    private static final List<AABB> MEMORY_FRAMES = new ArrayList<>();
     private static final List<AABB> ENTITY_FRAMES = new ArrayList<>();
     private static Vec3 fieldOrigin;
     private static Vec3 fieldForward;
@@ -72,6 +73,7 @@ public final class AlisaVisionDebug {
         displayVisionEnabled = !displayVisionEnabled;
         if (!displayVisionEnabled) {
             BLOCK_FRAMES.clear();
+            MEMORY_FRAMES.clear();
             ENTITY_FRAMES.clear();
             reportTicker = 0;
         }
@@ -147,13 +149,15 @@ public final class AlisaVisionDebug {
         fieldRight = right;
 
         BLOCK_FRAMES.clear();
+        MEMORY_FRAMES.clear();
         ENTITY_FRAMES.clear();
         Map<String, Integer> blockCounts = new LinkedHashMap<>();
         Map<String, Integer> blockKinds = new LinkedHashMap<>();
         Map<String, Integer> entityCounts = new LinkedHashMap<>();
         int airCells = 0;
-
+        java.util.Set<Long> currentlyVisible = new java.util.HashSet<>();
         for (BlockPos visiblePos : alisa.getVisionBlockPositions()) {
+            currentlyVisible.add(visiblePos.asLong());
             if (!mc.level.hasChunkAt(visiblePos)) continue;
             BlockState state = mc.level.getBlockState(visiblePos);
             if (state.isAir()) continue;
@@ -167,6 +171,19 @@ public final class AlisaVisionDebug {
                 ? new AABB(visiblePos)
                 : outlineShape.bounds().move(visiblePos);
             BLOCK_FRAMES.add(blockFrame.inflate(0.002D));
+        }
+
+        // Remembered positions are prior observations, not a claim that the
+        // block is still present in the world.
+        for (BlockPos rememberedPos : alisa.getRememberedVisionBlocks()) {
+            if (currentlyVisible.contains(rememberedPos.asLong())
+                || !mc.level.hasChunkAt(rememberedPos)) continue;
+            BlockState rememberedState = mc.level.getBlockState(rememberedPos);
+            VoxelShape rememberedShape = rememberedState.getShape(mc.level, rememberedPos);
+            AABB rememberedFrame = rememberedShape.isEmpty()
+                ? new AABB(rememberedPos)
+                : rememberedShape.bounds().move(rememberedPos);
+            MEMORY_FRAMES.add(rememberedFrame.inflate(0.004D));
         }
 
         for (Entity entity : mc.level.getEntities(alisa, alisa.getBoundingBox().inflate(RANGE),
@@ -183,7 +200,7 @@ public final class AlisaVisionDebug {
 
         if (++reportTicker >= REPORT_INTERVAL) {
             reportTicker = 0;
-            mc.player.displayClientMessage(Component.literal(buildReport(blockCounts, blockKinds, entityCounts)), false);
+            mc.player.displayClientMessage(Component.literal(buildReport(blockCounts, blockKinds, entityCounts, alisa.getRememberedVisionBlocks().size())), false);
         }
     }
 
@@ -215,7 +232,7 @@ public final class AlisaVisionDebug {
     }
 
     private static String buildReport(Map<String, Integer> blocks, Map<String, Integer> kinds,
-                                      Map<String, Integer> entities) {
+                                      Map<String, Integer> entities, int rememberedCount) {
         StringBuilder out = new StringBuilder("[ALISA VISION] Радиус 32 | сектор 120° | данные сервера\nТИПЫ БЛОКОВ: ");
         if (kinds.isEmpty()) out.append("нет");
         else appendCounts(out, kinds);
@@ -225,7 +242,8 @@ public final class AlisaVisionDebug {
         out.append("\nСУЩНОСТИ: ");
         if (entities.isEmpty()) out.append("никого");
         else appendCounts(out, entities);
-        out.append("\nВсего блоков: ").append(blocks.values().stream().mapToInt(Integer::intValue).sum())
+        out.append("\nСейчас видно блоков: ").append(blocks.values().stream().mapToInt(Integer::intValue).sum())
+            .append(" | в памяти координат: ").append(rememberedCount)
             .append(" | сущностей: ").append(entities.values().stream().mapToInt(Integer::intValue).sum());
         return out.toString();
     }
@@ -261,8 +279,11 @@ public final class AlisaVisionDebug {
         Matrix3f normalMatrix = pose.last().normal();
 
         if (displayVisionEnabled) {
+            for (AABB box : MEMORY_FRAMES) {
+                LevelRenderer.renderLineBox(pose, lines, box, 0.72F, 0.42F, 1.0F, 0.48F);
+            }
             for (AABB box : BLOCK_FRAMES) {
-                LevelRenderer.renderLineBox(pose, lines, box, 0.2F, 0.85F, 1.0F, 0.85F);
+                LevelRenderer.renderLineBox(pose, lines, box, 0.2F, 0.85F, 1.0F, 0.95F);
             }
             for (AABB box : ENTITY_FRAMES) {
                 LevelRenderer.renderLineBox(pose, lines, box, 1.0F, 0.25F, 0.25F, 1.0F);
@@ -429,6 +450,7 @@ public final class AlisaVisionDebug {
 
     private static void clear() {
         BLOCK_FRAMES.clear();
+        MEMORY_FRAMES.clear();
         ENTITY_FRAMES.clear();
         fieldOrigin = null;
         fieldForward = null;
