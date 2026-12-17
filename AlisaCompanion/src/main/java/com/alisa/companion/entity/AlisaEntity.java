@@ -124,6 +124,8 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         SynchedEntityData.defineId(AlisaEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<String> DATA_VISION_BLOCKS =
         SynchedEntityData.defineId(AlisaEntity.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<String> DATA_VISION_MEMORY =
+        SynchedEntityData.defineId(AlisaEntity.class, EntityDataSerializers.STRING);
     private int selectedHotbarSlot = 0;
     private final AnimatableInstanceCache geoCache = GeckoLibUtil.createInstanceCache(this);
     private boolean teleportEnabled = true;
@@ -161,6 +163,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         this.entityData.define(DATA_DEBUG_TARGET, BlockPos.ZERO);
         this.entityData.define(DATA_HAS_DEBUG_TARGET, false);
         this.entityData.define(DATA_VISION_BLOCKS, "");
+        this.entityData.define(DATA_VISION_MEMORY, "");
     }
 
     @Override
@@ -519,6 +522,14 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
             synced.append(packedPos);
         }
         this.entityData.set(DATA_VISION_BLOCKS, synced.toString());
+
+        // Publish the bounded persistent memory separately from the latest scan.
+        StringBuilder remembered = new StringBuilder();
+        for (Long packedPos : visionMemory.keySet()) {
+            if (remembered.length() > 0) remembered.append(',');
+            remembered.append(packedPos);
+        }
+        this.entityData.set(DATA_VISION_MEMORY, remembered.toString());
     }
 
     /** Positions observed in the latest authoritative server-side scan. */
@@ -536,10 +547,18 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         return result;
     }
 
-    /** Remembered positions are server-side knowledge for the next navigation phase. */
+    /** Remembered positions synchronized from the server for the vision-memory overlay. */
     public List<BlockPos> getRememberedVisionBlocks() {
-        List<BlockPos> result = new ArrayList<>(visionMemory.size());
-        for (Long packedPos : visionMemory.keySet()) result.add(BlockPos.of(packedPos));
+        String encoded = this.entityData.get(DATA_VISION_MEMORY);
+        if (encoded.isEmpty()) return List.of();
+        List<BlockPos> result = new ArrayList<>();
+        for (String value : encoded.split(",")) {
+            try {
+                result.add(BlockPos.of(Long.parseLong(value)));
+            } catch (NumberFormatException ignored) {
+                // Ignore malformed memory entries.
+            }
+        }
         return result;
     }
 
@@ -1132,6 +1151,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
             oldest.remove();
         }
         this.entityData.set(DATA_VISION_BLOCKS, "");
+        this.entityData.set(DATA_VISION_MEMORY, "");
     }
 
 
