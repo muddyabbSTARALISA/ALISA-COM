@@ -154,7 +154,6 @@ public final class AlisaVisionDebug {
         Map<String, Integer> blockCounts = new LinkedHashMap<>();
         Map<String, Integer> blockKinds = new LinkedHashMap<>();
         Map<String, Integer> entityCounts = new LinkedHashMap<>();
-        int airCells = 0;
         java.util.Set<Long> currentlyVisible = new java.util.HashSet<>();
         for (BlockPos visiblePos : alisa.getVisionBlockPositions()) {
             currentlyVisible.add(visiblePos.asLong());
@@ -175,15 +174,24 @@ public final class AlisaVisionDebug {
 
         // Remembered positions are prior observations, not a claim that the
         // block is still present in the world.
+        List<AlisaEntity.VisionCell> rememberedCells = alisa.getRememberedVisionCells();
+        int rememberedAir = 0;
+        int rememberedSolid = 0;
+        int rememberedFluid = 0;
+        int rememberedHazard = 0;
+        for (AlisaEntity.VisionCell cell : rememberedCells) {
+            if (cell.kind() == 0) rememberedAir++;
+            else if (cell.kind() == 1) rememberedSolid++;
+            else if (cell.kind() == 2) rememberedFluid++;
+            else if (cell.kind() == 4) rememberedHazard++;
+        }
+
         for (BlockPos rememberedPos : alisa.getRememberedVisionBlocks()) {
             if (currentlyVisible.contains(rememberedPos.asLong())
                 || !mc.level.hasChunkAt(rememberedPos)) continue;
-            BlockState rememberedState = mc.level.getBlockState(rememberedPos);
-            VoxelShape rememberedShape = rememberedState.getShape(mc.level, rememberedPos);
-            AABB rememberedFrame = rememberedShape.isEmpty()
-                ? new AABB(rememberedPos)
-                : rememberedShape.bounds().move(rememberedPos);
-            MEMORY_FRAMES.add(rememberedFrame.inflate(0.004D));
+            // A unit outline marks a remembered location, not the current live shape:
+            // the block may have changed since Alisa last observed it.
+            MEMORY_FRAMES.add(new AABB(rememberedPos).inflate(0.004D));
         }
 
         for (Entity entity : mc.level.getEntities(alisa, alisa.getBoundingBox().inflate(RANGE),
@@ -200,7 +208,8 @@ public final class AlisaVisionDebug {
 
         if (++reportTicker >= REPORT_INTERVAL) {
             reportTicker = 0;
-            mc.player.displayClientMessage(Component.literal(buildReport(blockCounts, blockKinds, entityCounts, alisa.getRememberedVisionBlocks().size())), false);
+            mc.player.displayClientMessage(Component.literal(buildReport(blockCounts, blockKinds, entityCounts, rememberedCells.size(),
+                rememberedAir, rememberedSolid, rememberedFluid, rememberedHazard)), false);
         }
     }
 
@@ -232,7 +241,9 @@ public final class AlisaVisionDebug {
     }
 
     private static String buildReport(Map<String, Integer> blocks, Map<String, Integer> kinds,
-                                      Map<String, Integer> entities, int rememberedCount) {
+                                      Map<String, Integer> entities, int rememberedCount,
+                                      int rememberedAir, int rememberedSolid,
+                                      int rememberedFluid, int rememberedHazard) {
         StringBuilder out = new StringBuilder("[ALISA VISION] Радиус 32 | сектор 120° | данные сервера\nТИПЫ БЛОКОВ: ");
         if (kinds.isEmpty()) out.append("нет");
         else appendCounts(out, kinds);
@@ -243,7 +254,11 @@ public final class AlisaVisionDebug {
         if (entities.isEmpty()) out.append("никого");
         else appendCounts(out, entities);
         out.append("\nСейчас видно блоков: ").append(blocks.values().stream().mapToInt(Integer::intValue).sum())
-            .append(" | в памяти координат: ").append(rememberedCount)
+            .append(" | в памяти ячеек: ").append(rememberedCount)
+            .append(" (воздух: ").append(rememberedAir)
+            .append(", опора/блоки: ").append(rememberedSolid)
+            .append(", жидкости: ").append(rememberedFluid)
+            .append(", опасные: ").append(rememberedHazard).append(')')
             .append(" | сущностей: ").append(entities.values().stream().mapToInt(Integer::intValue).sum());
         return out.toString();
     }
