@@ -58,7 +58,11 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import net.minecraft.world.phys.Vec3;
 
 public class AlisaEntity extends TamableAnimal implements GeoEntity {
     private static final String RELATIONSHIP_TAG = "AlisaRelationshipHalfPoints";
@@ -118,6 +122,8 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         SynchedEntityData.defineId(AlisaEntity.class, EntityDataSerializers.BLOCK_POS);
     private static final EntityDataAccessor<Boolean> DATA_HAS_DEBUG_TARGET =
         SynchedEntityData.defineId(AlisaEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<String> DATA_VISION_BLOCKS =
+        SynchedEntityData.defineId(AlisaEntity.class, EntityDataSerializers.STRING);
     private int selectedHotbarSlot = 0;
     private final AnimatableInstanceCache geoCache = GeckoLibUtil.createInstanceCache(this);
     private boolean teleportEnabled = true;
@@ -132,6 +138,12 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     private float scanTargetPitch;
     private int scanPhaseTicks;
     private int scanPhase;
+    private static final int VISION_SCAN_INTERVAL = 20;
+    private static final int VISION_MEMORY_LIMIT = 512;
+    private static final long VISION_MEMORY_TTL = 12000L;
+    private int visionScanTicker;
+    // Packed block positions and the game tick when Alisa last saw each block.
+    private final LinkedHashMap<Long, Long> visionMemory = new LinkedHashMap<>();
     private long lastFoodQuestTime = Long.MIN_VALUE;
     private long lastArmorQuestTime = Long.MIN_VALUE;
     private long lastDecorQuestTime = Long.MIN_VALUE;
@@ -148,6 +160,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         this.entityData.define(DATA_DEBUG_PATH, "");
         this.entityData.define(DATA_DEBUG_TARGET, BlockPos.ZERO);
         this.entityData.define(DATA_HAS_DEBUG_TARGET, false);
+        this.entityData.define(DATA_VISION_BLOCKS, "");
     }
 
     @Override
@@ -270,6 +283,10 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         if (this.level().isClientSide) return;
         updateAutomaticPosture();
         updateAutonomousHeadLook();
+        if (++visionScanTicker >= VISION_SCAN_INTERVAL) {
+            visionScanTicker = 0;
+            scanVisibleBlocks();
+        }
         tryJumpTowardNextPathNode();
         if (this.tickCount % 4 == 0) syncDebugNavigation();
         if (!this.isTame()) return;
@@ -426,6 +443,101 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         this.setYHeadRot(nextHeadYaw);
         float nextPitch = net.minecraft.util.Mth.approachDegrees(this.getXRot(), scanTargetPitch, 5.0F);
         this.setXRot(net.minecraft.util.Mth.clamp(nextPitch, -90.0F, 90.0F));
+    }
+
+    /**
+     * Server-authoritative vision scan. Rays are sampled inside Alisa's 120-degree
+     * view cone; opaque blocks stop a ray, while non-occluding blocks may be seen
+     * through. Only observed block positions enter the persistent memory.
+     */
+    private void scanVisibleBlocks() {
+        if (!this.isAlive() || this.isSleeping() || this.isOrderedToSit() || this.isPassenger()) return;
+
+        Vec3 eye = this.getEyePosition();
+        float baseYaw = this.getYHeadRot();
+        float basePitch = this.getXRot();
+        double yawRadians = Math.toRadians(baseYaw);
+        double pitchRadians = Math.toRadians(basePitch);
+        Vec3 forward = new Vec3(
+            -Math.sin(yawRadians) * Math.cos(pitchRadians),
+            -Math.sin(pitchRadians),
+            Math.cos(yawRadians) * Math.cos(pitchRadians)
+        ).normalize();
+
+        Map<Long, Boolean> visibleNow = new LinkedHashMap<>();
+        double minDot = Math.cos(Math.toRadians(60.0D));
+
+        for (int yawOffset = -60; yawOffset <= 60; yawOffset += 15) {
+            for (int pitchOffset = -60; pitchOffset <= 60; pitchOffset += 15) {
+                float rayPitch = net.minecraft.util.Mth.clamp(basePitch + pitchOffset, -90.0F, 90.0F);
+                double yaw = Math.toRadians(baseYaw + yawOffset);
+                double pitch = Math.toRadians(rayPitch);
+                Vec3 direction = new Vec3(
+                    -Math.sin(yaw) * Math.cos(pitch),
+                    -Math.sin(pitch),
+                    Math.cos(yaw) * Math.cos(pitch)
+                ).normalize();
+                if (direction.dot(forward) < minDot) continue;
+
+                for (double distance = 0.25D; distance <= 32.0D; distance += 0.25D) {
+                    BlockPos pos = BlockPos.containing(eye.add(direction.scale(distance)));
+                    if (!this.level().hasChunkAt(pos)) break;
+                    var state = this.level().getBlockState(pos);
+                    if (state.isAir()) continue;
+
+                    visibleNow.put(pos.asLong(), Boolean.TRUE);
+                    // Glass, leaves and other non-occluding blocks do not end the ray.
+                    if (state.canOcclude()) break;
+                }
+            }
+        }
+
+        long now = this.level().getGameTime();
+        for (Long packedPos : visibleNow.keySet()) {
+            visionMemory.remove(packedPos);
+            visionMemory.put(packedPos, now);
+        }
+
+        Iterator<Map.Entry<Long, Long>> iterator = visionMemory.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<Long, Long> entry = iterator.next();
+            if (now - entry.getValue() > VISION_MEMORY_TTL) iterator.remove();
+        }
+        while (visionMemory.size() > VISION_MEMORY_LIMIT) {
+            Iterator<Long> oldest = visionMemory.keySet().iterator();
+            if (!oldest.hasNext()) break;
+            oldest.next();
+            oldest.remove();
+        }
+
+        StringBuilder synced = new StringBuilder();
+        for (Long packedPos : visibleNow.keySet()) {
+            if (synced.length() > 0) synced.append(',');
+            synced.append(packedPos);
+        }
+        this.entityData.set(DATA_VISION_BLOCKS, synced.toString());
+    }
+
+    /** Positions observed in the latest authoritative server-side scan. */
+    public List<BlockPos> getVisionBlockPositions() {
+        String encoded = this.entityData.get(DATA_VISION_BLOCKS);
+        if (encoded.isEmpty()) return List.of();
+        List<BlockPos> result = new ArrayList<>();
+        for (String value : encoded.split(",")) {
+            try {
+                result.add(BlockPos.of(Long.parseLong(value)));
+            } catch (NumberFormatException ignored) {
+                // Ignore a malformed entry rather than breaking the client renderer.
+            }
+        }
+        return result;
+    }
+
+    /** Remembered positions are server-side knowledge for the next navigation phase. */
+    public List<BlockPos> getRememberedVisionBlocks() {
+        List<BlockPos> result = new ArrayList<>(visionMemory.size());
+        for (Long packedPos : visionMemory.keySet()) result.add(BlockPos.of(packedPos));
+        return result;
     }
 
     private boolean canFitAt(double x, double feetY, double z, float height) {
@@ -959,6 +1071,15 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         tag.putLong(LAST_ARMOR_QUEST_TAG, lastArmorQuestTime);
         tag.putLong(LAST_DECOR_QUEST_TAG, lastDecorQuestTime);
         tag.putLong(LAST_QUEST_OFFER_TAG, lastQuestOfferTime);
+
+        ListTag vision = new ListTag();
+        for (Map.Entry<Long, Long> entry : visionMemory.entrySet()) {
+            CompoundTag seenBlock = new CompoundTag();
+            seenBlock.putLong("Pos", entry.getKey());
+            seenBlock.putLong("Seen", entry.getValue());
+            vision.add(seenBlock);
+        }
+        tag.put("AlisaVisionMemoryV1", vision);
     }
 
     @Override
@@ -992,6 +1113,22 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         lastArmorQuestTime = tag.contains(LAST_ARMOR_QUEST_TAG) ? tag.getLong(LAST_ARMOR_QUEST_TAG) : Long.MIN_VALUE;
         lastDecorQuestTime = tag.contains(LAST_DECOR_QUEST_TAG) ? tag.getLong(LAST_DECOR_QUEST_TAG) : Long.MIN_VALUE;
         lastQuestOfferTime = tag.contains(LAST_QUEST_OFFER_TAG) ? tag.getLong(LAST_QUEST_OFFER_TAG) : Long.MIN_VALUE;
+
+        visionMemory.clear();
+        ListTag vision = tag.getList("AlisaVisionMemoryV1", Tag.TAG_COMPOUND);
+        for (int i = 0; i < vision.size(); i++) {
+            CompoundTag seenBlock = vision.getCompound(i);
+            if (seenBlock.contains("Pos") && seenBlock.contains("Seen")) {
+                visionMemory.put(seenBlock.getLong("Pos"), seenBlock.getLong("Seen"));
+            }
+        }
+        while (visionMemory.size() > VISION_MEMORY_LIMIT) {
+            Iterator<Long> oldest = visionMemory.keySet().iterator();
+            if (!oldest.hasNext()) break;
+            oldest.next();
+            oldest.remove();
+        }
+        this.entityData.set(DATA_VISION_BLOCKS, "");
     }
 
 
