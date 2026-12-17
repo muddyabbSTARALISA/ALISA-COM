@@ -123,6 +123,8 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     private boolean teleportEnabled = true;
     // Last walkable node of the active player-placed waypoint route.
     private BlockPos waypointStandNode;
+    // Prevent repeated jump commands for the same elevated route node.
+    private BlockPos lastWaypointJumpNode;
     private long lastFoodQuestTime = Long.MIN_VALUE;
     private long lastArmorQuestTime = Long.MIN_VALUE;
     private long lastDecorQuestTime = Long.MIN_VALUE;
@@ -226,7 +228,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         return Mob.createMobAttributes()
             .add(Attributes.MAX_HEALTH, 24.0D)
             .add(Attributes.MOVEMENT_SPEED, 0.25D)
-            .add(Attributes.FOLLOW_RANGE, 28.0D);
+            .add(Attributes.FOLLOW_RANGE, 64.0D);
     }
 
     @Override
@@ -260,6 +262,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         super.tick();
         if (this.level().isClientSide) return;
         updateAutomaticPosture();
+        tryJumpTowardNextPathNode();
         if (this.tickCount % 4 == 0) syncDebugNavigation();
         if (!this.isTame()) return;
 
@@ -365,13 +368,25 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     private void tryJumpTowardNextPathNode() {
         if (!this.onGround() || this.isInWaterOrBubble() || this.isPassenger()) return;
         Path path = this.getNavigation().getPath();
-        if (path == null || path.isDone()) return;
+        if (path == null || path.isDone()) {
+            lastWaypointJumpNode = null;
+            return;
+        }
         net.minecraft.world.level.pathfinder.Node next = path.getNextNode();
-        if (next == null || next.y <= this.blockPosition().getY()
-            || next.y - this.blockPosition().getY() > 1) return;
+        if (next == null) {
+            lastWaypointJumpNode = null;
+            return;
+        }
+        BlockPos jumpNode = next.asBlockPos();
+        // Only issue one jump for each elevated node. The old per-tick trigger
+        // repeatedly restarted the jump and made Alisa bounce in place.
+        if (jumpNode.equals(lastWaypointJumpNode)) return;
+        int rise = next.y - this.blockPosition().getY();
+        if (rise <= 0 || rise > 1) return;
         double dx = next.x + 0.5D - this.getX();
         double dz = next.z + 0.5D - this.getZ();
-        if (dx * dx + dz * dz <= 2.25D) {
+        if (dx * dx + dz * dz <= 1.44D) {
+            lastWaypointJumpNode = jumpNode;
             this.getJumpControl().jump();
         }
     }
@@ -447,6 +462,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
             repathDelay = 0;
             failedPathAttempts = 0;
             waypointStandNode = null;
+            lastWaypointJumpNode = null;
             moveToWaypoint();
         }
 
@@ -502,6 +518,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
 
             failedPathAttempts = 0;
             waypointStandNode = planned.getNode(planned.getNodeCount() - 1).asBlockPos().immutable();
+            lastWaypointJumpNode = null;
             // 0.5 made waypoint travel unnecessarily slow; 1.0 uses the mob's
             // configured movement speed without multiplying it by an extra penalty.
             navigation.moveTo(planned, 1.0D);
@@ -524,7 +541,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         StringBuilder encoded = new StringBuilder();
         BlockPos target = null;
         if (path != null && path.getNodeCount() > 0) {
-            int count = Math.min(path.getNodeCount(), 48);
+            int count = Math.min(path.getNodeCount(), 128);
             for (int index = 0; index < count; index++) {
                 BlockPos node = path.getNode(index).asBlockPos();
                 if (encoded.length() > 0) encoded.append(';');
