@@ -138,7 +138,7 @@ public final class AlisaVisionDebug {
             return;
         }
         Vec3 eye = alisa.getEyePosition();
-        Vec3 forward = getHorizontalLookDirection(alisa);
+        Vec3 forward = getLookDirection(alisa);
         Vec3 right = new Vec3(forward.z, 0.0D, -forward.x);
         if (right.lengthSqr() < 1.0E-5D) right = new Vec3(1.0D, 0.0D, 0.0D);
         right = right.normalize();
@@ -166,9 +166,7 @@ public final class AlisaVisionDebug {
                     Vec3 delta = center.subtract(eye);
                     double distanceSqr = delta.lengthSqr();
                     if (distanceSqr < 0.01D || distanceSqr > RANGE * RANGE) continue;
-                    Vec3 horizontalDelta = new Vec3(delta.x, 0.0D, delta.z);
-                    if (horizontalDelta.lengthSqr() < 1.0E-5D
-                        || horizontalDelta.normalize().dot(forward) < HALF_ANGLE_COS) continue;
+                    if (delta.normalize().dot(forward) < HALF_ANGLE_COS) continue;
 
                     BlockState state = mc.level.getBlockState(cursor);
                     if (state.isAir()) {
@@ -198,9 +196,7 @@ public final class AlisaVisionDebug {
                 candidate -> candidate != mc.player && candidate.isAlive())) {
             Vec3 delta = entity.getBoundingBox().getCenter().subtract(eye);
             if (delta.lengthSqr() > RANGE * RANGE || delta.lengthSqr() < 0.01D) continue;
-            Vec3 horizontalDelta = new Vec3(delta.x, 0.0D, delta.z);
-            if (horizontalDelta.lengthSqr() < 1.0E-5D
-                || horizontalDelta.normalize().dot(forward) < HALF_ANGLE_COS) continue;
+            if (delta.normalize().dot(forward) < HALF_ANGLE_COS) continue;
             if (!alisa.hasLineOfSight(entity)) continue;
             String name = entity instanceof AlisaEntity
                 ? "Алиса (другая)" : entity.getType().getDescription().getString();
@@ -214,10 +210,14 @@ public final class AlisaVisionDebug {
         }
     }
 
-    private static Vec3 getHorizontalLookDirection(AlisaEntity alisa) {
+    private static Vec3 getLookDirection(AlisaEntity alisa) {
         float headYaw = Mth.rotLerp(1.0F, alisa.yHeadRotO, alisa.yHeadRot);
-        double radians = Math.toRadians(headYaw);
-        return new Vec3(-Math.sin(radians), 0.0D, Math.cos(radians)).normalize();
+        float headPitch = Mth.rotLerp(1.0F, alisa.xRotO, alisa.getXRot());
+        double yaw = Math.toRadians(headYaw);
+        double pitch = Math.toRadians(headPitch);
+        double horizontalScale = Math.cos(pitch);
+        return new Vec3(-Math.sin(yaw) * horizontalScale,
+            -Math.sin(pitch), Math.cos(yaw) * horizontalScale).normalize();
     }
 
     private static String classifyBlock(BlockState state, Minecraft mc, BlockPos pos) {
@@ -273,7 +273,7 @@ public final class AlisaVisionDebug {
         // Read the head yaw every render frame so the cone follows where Alisa is actually looking,
         // instead of holding an older scan direction or using her body yaw.
         fieldOrigin = trackedAlisa.getEyePosition();
-        fieldForward = getHorizontalLookDirection(trackedAlisa);
+        fieldForward = getLookDirection(trackedAlisa);
         fieldRight = new Vec3(fieldForward.z, 0.0D, -fieldForward.x);
 
         Vec3 camera = event.getCamera().getPosition();
