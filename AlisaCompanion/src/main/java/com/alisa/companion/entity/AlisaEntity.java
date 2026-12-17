@@ -126,6 +126,8 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         SynchedEntityData.defineId(AlisaEntity.class, EntityDataSerializers.STRING);
     private static final EntityDataAccessor<String> DATA_VISION_MEMORY =
         SynchedEntityData.defineId(AlisaEntity.class, EntityDataSerializers.STRING);
+    private static final EntityDataAccessor<String> DATA_VISION_CELLS =
+        SynchedEntityData.defineId(AlisaEntity.class, EntityDataSerializers.STRING);
     private int selectedHotbarSlot = 0;
     private final AnimatableInstanceCache geoCache = GeckoLibUtil.createInstanceCache(this);
     private boolean teleportEnabled = true;
@@ -142,10 +144,20 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     private int scanPhase;
     private static final int VISION_SCAN_INTERVAL = 20;
     private static final int VISION_MEMORY_LIMIT = 512;
+    private static final int VISION_SYNC_LIMIT = 128;
     private static final long VISION_MEMORY_TTL = 12000L;
+    private static final int VISION_UNKNOWN = -1;
+    private static final int VISION_AIR = 0;
+    private static final int VISION_SOLID = 1;
+    private static final int VISION_FLUID = 2;
+    private static final int VISION_NON_COLLIDING = 3;
+    private static final int VISION_DANGEROUS = 4;
     private int visionScanTicker;
-    // Packed block positions and the game tick when Alisa last saw each block.
-    private final LinkedHashMap<Long, Long> visionMemory = new LinkedHashMap<>();
+    // Bounded observations: position -> observed block id, coarse collision class and last-seen tick.
+    private final LinkedHashMap<Long, VisionCell> visionMemory = new LinkedHashMap<>();
+
+    /** A server-observed cell. Kind values are the VISION_* constants above. */
+    public record VisionCell(BlockPos pos, String blockId, int kind, long seenAt) { }
     private long lastFoodQuestTime = Long.MIN_VALUE;
     private long lastArmorQuestTime = Long.MIN_VALUE;
     private long lastDecorQuestTime = Long.MIN_VALUE;
@@ -164,6 +176,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         this.entityData.define(DATA_HAS_DEBUG_TARGET, false);
         this.entityData.define(DATA_VISION_BLOCKS, "");
         this.entityData.define(DATA_VISION_MEMORY, "");
+        this.entityData.define(DATA_VISION_CELLS, "");
     }
 
     @Override
@@ -467,7 +480,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
             Math.cos(yawRadians) * Math.cos(pitchRadians)
         ).normalize();
 
-        Map<Long, Boolean> visibleNow = new LinkedHashMap<>();
+        Map<Long, VisionCell> visibleNow = new LinkedHashMap<>();
         double minDot = Math.cos(Math.toRadians(60.0D));
 
         scanRays:
@@ -489,25 +502,28 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
                     BlockPos pos = BlockPos.containing(eye.add(direction.scale(distance)));
                     if (!this.level().hasChunkAt(pos)) break;
                     var state = this.level().getBlockState(pos);
-                    if (state.isAir()) continue;
+                    visibleNow.put(pos.asLong(), createVisionCell(pos, state, this.level().getGameTime()));
 
-                    visibleNow.put(pos.asLong(), Boolean.TRUE);
-                    // Glass, leaves and other non-occluding blocks do not end the ray.
+                    // Opaque blocks stop a ray; transparent/non-occluding blocks and air
+                    // remain observations, so a later planner can distinguish known space
+                    // from places Alisa has never inspected.
                     if (state.canOcclude()) break;
                 }
             }
         }
 
         long now = this.level().getGameTime();
-        for (Long packedPos : visibleNow.keySet()) {
+        for (Map.Entry<Long, VisionCell> observation : visibleNow.entrySet()) {
+            long packedPos = observation.getKey();
             visionMemory.remove(packedPos);
-            visionMemory.put(packedPos, now);
+            visionMemory.put(packedPos, new VisionCell(observation.getValue().pos(),
+                observation.getValue().blockId(), observation.getValue().kind(), now));
         }
 
-        Iterator<Map.Entry<Long, Long>> iterator = visionMemory.entrySet().iterator();
+        Iterator<Map.Entry<Long, VisionCell>> iterator = visionMemory.entrySet().iterator();
         while (iterator.hasNext()) {
-            Map.Entry<Long, Long> entry = iterator.next();
-            if (now - entry.getValue() > VISION_MEMORY_TTL) iterator.remove();
+            Map.Entry<Long, VisionCell> entry = iterator.next();
+            if (now - entry.getValue().seenAt() > VISION_MEMORY_TTL) iterator.remove();
         }
         while (visionMemory.size() > VISION_MEMORY_LIMIT) {
             Iterator<Long> oldest = visionMemory.keySet().iterator();
@@ -517,9 +533,10 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         }
 
         StringBuilder synced = new StringBuilder();
-        for (Long packedPos : visibleNow.keySet()) {
+        for (Map.Entry<Long, VisionCell> observation : visibleNow.entrySet()) {
+            if (observation.getValue().kind() == VISION_AIR) continue;
             if (synced.length() > 0) synced.append(',');
-            synced.append(packedPos);
+            synced.append(observation.getKey());
         }
         this.entityData.set(DATA_VISION_BLOCKS, synced.toString());
 
@@ -530,6 +547,19 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
             remembered.append(packedPos);
         }
         this.entityData.set(DATA_VISION_MEMORY, remembered.toString());
+
+        // Keep the network snapshot smaller than the persistent memory. The complete
+        // bounded map remains server-side and is written to entity NBT.
+        StringBuilder cells = new StringBuilder();
+        int syncedCells = 0;
+        for (Map.Entry<Long, VisionCell> entry : visionMemory.entrySet()) {
+            if (syncedCells++ >= VISION_SYNC_LIMIT) break;
+            VisionCell cell = entry.getValue();
+            if (cells.length() > 0) cells.append(';');
+            cells.append(entry.getKey()).append('|').append(cell.kind()).append('|')
+                .append(cell.blockId()).append('|').append(cell.seenAt());
+        }
+        this.entityData.set(DATA_VISION_CELLS, cells.toString());
     }
 
     /** Positions observed in the latest authoritative server-side scan. */
@@ -542,6 +572,24 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
                 result.add(BlockPos.of(Long.parseLong(value)));
             } catch (NumberFormatException ignored) {
                 // Ignore a malformed entry rather than breaking the client renderer.
+            }
+        }
+        return result;
+    }
+
+    /** Returns the bounded server-observed map snapshot synchronized to the client. */
+    public List<VisionCell> getRememberedVisionCells() {
+        String encoded = this.entityData.get(DATA_VISION_CELLS);
+        if (encoded.isEmpty()) return List.of();
+        List<VisionCell> result = new ArrayList<>();
+        for (String entry : encoded.split(";")) {
+            String[] fields = entry.split("\\|", 4);
+            if (fields.length != 4) continue;
+            try {
+                result.add(new VisionCell(BlockPos.of(Long.parseLong(fields[0])),
+                    fields[2], Integer.parseInt(fields[1]), Long.parseLong(fields[3])));
+            } catch (NumberFormatException ignored) {
+                // Ignore malformed snapshot entries.
             }
         }
         return result;
@@ -560,6 +608,27 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
             }
         }
         return result;
+    }
+
+    private static VisionCell createVisionCell(BlockPos pos, net.minecraft.world.level.block.state.BlockState state,
+                                               Level level, long seenAt) {
+        int kind;
+        if (state.isAir()) {
+            kind = VISION_AIR;
+        } else if (!state.getFluidState().isEmpty()) {
+            kind = VISION_FLUID;
+        } else if (state.is(Blocks.FIRE) || state.is(Blocks.SOUL_FIRE)
+            || state.is(Blocks.MAGMA_BLOCK) || state.is(Blocks.CACTUS)
+            || state.is(Blocks.SWEET_BERRY_BUSH) || state.is(Blocks.CAMPFIRE)
+            || state.is(Blocks.SOUL_CAMPFIRE) || state.is(Blocks.LAVA)) {
+            kind = VISION_DANGEROUS;
+        } else if (state.getCollisionShape(level, pos).isEmpty()) {
+            kind = VISION_NON_COLLIDING;
+        } else {
+            kind = VISION_SOLID;
+        }
+        ResourceLocation key = ForgeRegistries.BLOCKS.getKey(state.getBlock());
+        return new VisionCell(pos.immutable(), key == null ? "" : key.toString(), kind, seenAt);
     }
 
     private boolean canFitAt(double x, double feetY, double z, float height) {
@@ -1095,13 +1164,16 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         tag.putLong(LAST_QUEST_OFFER_TAG, lastQuestOfferTime);
 
         ListTag vision = new ListTag();
-        for (Map.Entry<Long, Long> entry : visionMemory.entrySet()) {
+        for (Map.Entry<Long, VisionCell> entry : visionMemory.entrySet()) {
+            VisionCell cell = entry.getValue();
             CompoundTag seenBlock = new CompoundTag();
             seenBlock.putLong("Pos", entry.getKey());
-            seenBlock.putLong("Seen", entry.getValue());
+            seenBlock.putLong("Seen", cell.seenAt());
+            seenBlock.putInt("Kind", cell.kind());
+            seenBlock.putString("Block", cell.blockId());
             vision.add(seenBlock);
         }
-        tag.put("AlisaVisionMemoryV1", vision);
+        tag.put("AlisaVisionMemoryV2", vision);
     }
 
     @Override
@@ -1137,12 +1209,19 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         lastQuestOfferTime = tag.contains(LAST_QUEST_OFFER_TAG) ? tag.getLong(LAST_QUEST_OFFER_TAG) : Long.MIN_VALUE;
 
         visionMemory.clear();
-        ListTag vision = tag.getList("AlisaVisionMemoryV1", Tag.TAG_COMPOUND);
+        // V2 stores the observed block id and collision class. Fall back to V1
+        // so worlds saved by the previous build keep their old coordinate memory.
+        ListTag vision = tag.contains("AlisaVisionMemoryV2", Tag.TAG_LIST)
+            ? tag.getList("AlisaVisionMemoryV2", Tag.TAG_COMPOUND)
+            : tag.getList("AlisaVisionMemoryV1", Tag.TAG_COMPOUND);
         for (int i = 0; i < vision.size(); i++) {
-            CompoundTag seenBlock = vision.getCompound(i);
-            if (seenBlock.contains("Pos") && seenBlock.contains("Seen")) {
-                visionMemory.put(seenBlock.getLong("Pos"), seenBlock.getLong("Seen"));
-            }
+            CompoundTag seenCell = vision.getCompound(i);
+            if (!seenCell.contains("Pos") || !seenCell.contains("Seen")) continue;
+            long packedPos = seenCell.getLong("Pos");
+            int kind = seenCell.contains("Kind") ? seenCell.getInt("Kind") : VISION_UNKNOWN;
+            String blockId = seenCell.getString("Block");
+            visionMemory.put(packedPos, new VisionCell(BlockPos.of(packedPos), blockId, kind,
+                seenCell.getLong("Seen")));
         }
         while (visionMemory.size() > VISION_MEMORY_LIMIT) {
             Iterator<Long> oldest = visionMemory.keySet().iterator();
@@ -1152,6 +1231,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         }
         this.entityData.set(DATA_VISION_BLOCKS, "");
         this.entityData.set(DATA_VISION_MEMORY, "");
+        this.entityData.set(DATA_VISION_CELLS, "");
     }
 
 
