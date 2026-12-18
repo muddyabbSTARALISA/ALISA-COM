@@ -644,6 +644,96 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         return edges;
     }
 
+    /**
+     * Finds a weighted route through the currently synchronized safe-node graph.
+     * Start and goal are snapped only to a known safe node within Manhattan distance 2.
+     * This is a planning preview; it does not control entity movement.
+     */
+    public List<BlockPos> findKnownVisionPath(BlockPos start, BlockPos goal) {
+        List<BlockPos> nodes = getKnownSafeNavigationNodes();
+        if (nodes.isEmpty()) return List.of();
+
+        BlockPos startNode = findNearestKnownSafeNode(nodes, start, 2);
+        BlockPos goalNode = findNearestKnownSafeNode(nodes, goal, 2);
+        if (startNode == null || goalNode == null) return List.of();
+        if (startNode.equals(goalNode)) return List.of(startNode.immutable());
+
+        Map<Long, Double> distances = new LinkedHashMap<>();
+        Map<Long, Long> previous = new LinkedHashMap<>();
+        Map<Long, BlockPos> positions = new LinkedHashMap<>();
+        for (BlockPos node : nodes) {
+            distances.put(node.asLong(), Double.POSITIVE_INFINITY);
+            positions.put(node.asLong(), node);
+        }
+
+        long startKey = startNode.asLong();
+        long goalKey = goalNode.asLong();
+        distances.put(startKey, 0.0D);
+        List<NavigationEdge> edges = getKnownNavigationEdges();
+        List<Long> unvisited = new ArrayList<>(positions.keySet());
+
+        while (!unvisited.isEmpty()) {
+            Long currentKey = null;
+            double bestDistance = Double.POSITIVE_INFINITY;
+            for (Long candidate : unvisited) {
+                double candidateDistance = distances.getOrDefault(candidate, Double.POSITIVE_INFINITY);
+                if (candidateDistance < bestDistance) {
+                    bestDistance = candidateDistance;
+                    currentKey = candidate;
+                }
+            }
+            if (currentKey == null || !Double.isFinite(bestDistance)) break;
+            if (currentKey == goalKey) break;
+            unvisited.remove(currentKey);
+
+            BlockPos current = positions.get(currentKey);
+            for (NavigationEdge edge : edges) {
+                BlockPos neighbor = null;
+                if (edge.from().asLong() == currentKey) neighbor = edge.to();
+                else if (edge.to().asLong() == currentKey) neighbor = edge.from();
+                if (neighbor == null) continue;
+
+                long neighborKey = neighbor.asLong();
+                if (!unvisited.contains(neighborKey)) continue;
+                int rise = neighbor.getY() - current.getY();
+                double edgeCost = rise > 0 ? 2.0D : rise < 0 ? 1.5D : 1.0D;
+                double alternative = bestDistance + edgeCost;
+                if (alternative < distances.getOrDefault(neighborKey, Double.POSITIVE_INFINITY)) {
+                    distances.put(neighborKey, alternative);
+                    previous.put(neighborKey, currentKey);
+                }
+            }
+        }
+
+        if (!previous.containsKey(goalKey)) return List.of();
+        List<BlockPos> reversed = new ArrayList<>();
+        long cursor = goalKey;
+        reversed.add(positions.get(cursor).immutable());
+        while (cursor != startKey) {
+            Long parent = previous.get(cursor);
+            if (parent == null) return List.of();
+            cursor = parent;
+            reversed.add(positions.get(cursor).immutable());
+        }
+        java.util.Collections.reverse(reversed);
+        return reversed;
+    }
+
+    private BlockPos findNearestKnownSafeNode(List<BlockPos> nodes, BlockPos target, int maxManhattanDistance) {
+        BlockPos nearest = null;
+        int bestDistance = Integer.MAX_VALUE;
+        for (BlockPos node : nodes) {
+            int distance = Math.abs(node.getX() - target.getX())
+                + Math.abs(node.getY() - target.getY())
+                + Math.abs(node.getZ() - target.getZ());
+            if (distance <= maxManhattanDistance && distance < bestDistance) {
+                nearest = node;
+                bestDistance = distance;
+            }
+        }
+        return nearest;
+    }
+
     /** Remembered positions synchronized from the server for the vision-memory overlay. */
     public List<BlockPos> getRememberedVisionBlocks() {
         String encoded = this.entityData.get(DATA_VISION_MEMORY);
