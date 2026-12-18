@@ -158,6 +158,8 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
 
     /** A server-observed cell. Kind values are the VISION_* constants above. */
     public record VisionCell(BlockPos pos, String blockId, int kind, long seenAt) { }
+    /** A conservative connection between two observed safe stand positions. */
+    public record NavigationEdge(BlockPos from, BlockPos to, int rise) { }
     private long lastFoodQuestTime = Long.MIN_VALUE;
     private long lastArmorQuestTime = Long.MIN_VALUE;
     private long lastDecorQuestTime = Long.MIN_VALUE;
@@ -615,6 +617,31 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
             nodes.add(feet.immutable());
         }
         return nodes;
+    }
+
+    /**
+     * Connects observed safe stand positions using cardinal steps only.
+     * A vertical difference of at most one block is retained as a transition
+     * candidate; the future planner must still validate jump/landing mechanics.
+     */
+    public List<NavigationEdge> getKnownNavigationEdges() {
+        List<BlockPos> safeNodes = getKnownSafeNavigationNodes();
+        Map<Long, BlockPos> byPosition = new LinkedHashMap<>();
+        for (BlockPos node : safeNodes) byPosition.put(node.asLong(), node);
+
+        List<NavigationEdge> edges = new ArrayList<>();
+        int[][] horizontal = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        for (BlockPos from : safeNodes) {
+            for (int[] direction : horizontal) {
+                for (int rise = -1; rise <= 1; rise++) {
+                    BlockPos to = from.offset(direction[0], rise, direction[1]);
+                    if (!byPosition.containsKey(to.asLong())) continue;
+                    if (from.asLong() >= to.asLong()) continue;
+                    edges.add(new NavigationEdge(from.immutable(), to.immutable(), rise));
+                }
+            }
+        }
+        return edges;
     }
 
     /** Remembered positions synchronized from the server for the vision-memory overlay. */
