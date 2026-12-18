@@ -12,12 +12,12 @@ import net.minecraft.util.Mth;
 public class AlisaGeoModel extends GeoModel<AlisaEntity> {
     @Override
     public ResourceLocation getModelResource(AlisaEntity animatable) {
-        return AlisaCompanion.id("geo/alisa_new.geo.json");
+        return AlisaCompanion.id("geo/alisa_temp.geo.json");
     }
 
     @Override
     public ResourceLocation getTextureResource(AlisaEntity animatable) {
-        return AlisaCompanion.id("textures/entity/alisa_new.png");
+        return AlisaCompanion.id("textures/entity/alisa_temp.png");
     }
 
     @Override
