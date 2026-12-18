@@ -597,6 +597,26 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         return result;
     }
 
+    /** Build conservative stand nodes from the synchronized vision snapshot. */
+    public List<BlockPos> getKnownSafeNavigationNodes() {
+        List<VisionCell> snapshot = getRememberedVisionCells();
+        Map<Long, VisionCell> observed = new LinkedHashMap<>();
+        for (VisionCell cell : snapshot) observed.put(cell.pos().asLong(), cell);
+
+        List<BlockPos> nodes = new ArrayList<>();
+        for (VisionCell feetCell : snapshot) {
+            if (feetCell.kind() != VISION_AIR && feetCell.kind() != VISION_NON_COLLIDING) continue;
+            BlockPos feet = feetCell.pos();
+            VisionCell head = observed.get(feet.above().asLong());
+            VisionCell support = observed.get(feet.below().asLong());
+            if (head == null || support == null) continue;
+            if (head.kind() != VISION_AIR && head.kind() != VISION_NON_COLLIDING) continue;
+            if (support.kind() != VISION_SOLID) continue;
+            nodes.add(feet.immutable());
+        }
+        return nodes;
+    }
+
     /** Remembered positions synchronized from the server for the vision-memory overlay. */
     public List<BlockPos> getRememberedVisionBlocks() {
         String encoded = this.entityData.get(DATA_VISION_MEMORY);
