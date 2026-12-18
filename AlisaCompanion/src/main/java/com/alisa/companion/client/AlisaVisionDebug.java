@@ -201,6 +201,7 @@ public final class AlisaVisionDebug {
         for (BlockPos safeNode : safeNodes) {
             SAFE_NODE_FRAMES.add(new AABB(safeNode).inflate(0.025D));
         }
+        int safeEdgeCount = alisa.getKnownNavigationEdges().size();
 
         for (Entity entity : mc.level.getEntities(alisa, alisa.getBoundingBox().inflate(RANGE),
                 candidate -> candidate != mc.player && candidate.isAlive())) {
@@ -217,7 +218,7 @@ public final class AlisaVisionDebug {
         if (++reportTicker >= REPORT_INTERVAL) {
             reportTicker = 0;
             mc.player.displayClientMessage(Component.literal(buildReport(blockCounts, blockKinds, entityCounts, rememberedCells.size(),
-                rememberedAir, rememberedSolid, rememberedFluid, rememberedHazard, safeNodes.size())), false);
+                rememberedAir, rememberedSolid, rememberedFluid, rememberedHazard, safeNodes.size(), safeEdgeCount)), false);
         }
     }
 
@@ -251,7 +252,7 @@ public final class AlisaVisionDebug {
     private static String buildReport(Map<String, Integer> blocks, Map<String, Integer> kinds,
                                       Map<String, Integer> entities, int rememberedCount,
                                       int rememberedAir, int rememberedSolid,
-                                      int rememberedFluid, int rememberedHazard, int safeNodeCount) {
+                                      int rememberedFluid, int rememberedHazard, int safeNodeCount, int safeEdgeCount) {
         StringBuilder out = new StringBuilder("[ALISA VISION] Радиус 32 | сектор 120° | данные сервера\nТИПЫ БЛОКОВ: ");
         if (kinds.isEmpty()) out.append("нет");
         else appendCounts(out, kinds);
@@ -268,6 +269,7 @@ public final class AlisaVisionDebug {
             .append(", жидкости: ").append(rememberedFluid)
             .append(", опасные: ").append(rememberedHazard).append(')')
             .append(" | безопасных точек: ").append(safeNodeCount)
+            .append(" | связей: ").append(safeEdgeCount)
             .append(" | сущностей: ").append(entities.values().stream().mapToInt(Integer::intValue).sum());
         return out.toString();
     }
@@ -308,6 +310,17 @@ public final class AlisaVisionDebug {
             }
             for (AABB box : SAFE_NODE_FRAMES) {
                 LevelRenderer.renderLineBox(pose, lines, box, 0.18F, 1.0F, 0.35F, 0.9F);
+            }
+            for (AlisaEntity.NavigationEdge edge : trackedAlisa.getKnownNavigationEdges()) {
+                Vec3 from = Vec3.atCenterOf(edge.from()).add(0.0D, 0.08D, 0.0D);
+                Vec3 to = Vec3.atCenterOf(edge.to()).add(0.0D, 0.08D, 0.0D);
+                if (edge.rise() > 0) {
+                    line(lines, matrix, normalMatrix, from, to, 1.0F, 0.62F, 0.12F);
+                } else if (edge.rise() < 0) {
+                    line(lines, matrix, normalMatrix, from, to, 0.18F, 0.72F, 1.0F);
+                } else {
+                    line(lines, matrix, normalMatrix, from, to, 0.18F, 1.0F, 0.35F);
+                }
             }
             for (AABB box : BLOCK_FRAMES) {
                 LevelRenderer.renderLineBox(pose, lines, box, 0.2F, 0.85F, 1.0F, 0.95F);
