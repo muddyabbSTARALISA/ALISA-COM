@@ -50,7 +50,7 @@ public final class AlisaVillageHouseEvents {
         if (!(player.level() instanceof ServerLevel level) || level.dimension() != Level.OVERWORLD) return;
 
         VillageHouseData data = VillageHouseData.get(level);
-        if (data.generated || level.getGameTime() - data.lastAttempt < 100L) return;
+        if (data.generated || (data.lastAttempt != Long.MIN_VALUE\n            && level.getGameTime() - data.lastAttempt < 100L)) return;
 
         // ServerLevel.isVillage uses the world's village POI distance tracker.
         // This runs only when a player actually reaches a loaded village.
