@@ -1,11 +1,14 @@
 {
   "type": "minecraft:crafting_shaped",
   "pattern": [
-    " G ",
+    " V ",
     " G ",
     " G "
   ],
   "key": {
+    "V": {
+      "item": "minecraft:glass"
+    },
     "G": {
       "item": "minecraft:gold_ingot"
     }
