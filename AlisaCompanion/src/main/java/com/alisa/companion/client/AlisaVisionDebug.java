@@ -50,6 +50,7 @@ public final class AlisaVisionDebug {
     private static final List<AABB> MEMORY_FRAMES = new ArrayList<>();
     private static final List<AABB> SAFE_NODE_FRAMES = new ArrayList<>();
     private static final List<AABB> ENTITY_FRAMES = new ArrayList<>();
+    private static List<BlockPos> knownVisionPlan = List.of();
     private static Vec3 fieldOrigin;
     private static Vec3 fieldForward;
     private static Vec3 fieldRight;
@@ -124,6 +125,9 @@ public final class AlisaVisionDebug {
         }
 
         trackedAlisa = alisa;
+        knownVisionPlan = displayPathEnabled && alisa.hasDebugTarget()
+            ? alisa.findKnownVisionPath(alisa.blockPosition(), alisa.getDebugTarget())
+            : List.of();
         if (displayPathEnabled && ++pathReportTicker >= REPORT_INTERVAL) {
             pathReportTicker = 0;
             int[] counts = countPathBranches(alisa, mc);
@@ -330,6 +334,18 @@ public final class AlisaVisionDebug {
             }
         }
         if (displayPathEnabled) {
+            // Violet is the route calculated only from Alisa's remembered safe-node graph.
+            // It is a preview and does not replace the live vanilla navigation path.
+            for (int index = 0; index < knownVisionPlan.size(); index++) {
+                BlockPos node = knownVisionPlan.get(index);
+                AABB planBox = new AABB(node).inflate(0.055D);
+                LevelRenderer.renderLineBox(pose, lines, planBox, 0.78F, 0.32F, 1.0F, 1.0F);
+                if (index > 0) {
+                    Vec3 from = Vec3.atCenterOf(knownVisionPlan.get(index - 1)).add(0.0D, 0.12D, 0.0D);
+                    Vec3 to = Vec3.atCenterOf(node).add(0.0D, 0.12D, 0.0D);
+                    line(lines, matrix, normalMatrix, from, to, 0.78F, 0.32F, 1.0F);
+                }
+            }
             List<BlockPos> route = decodePath(trackedAlisa.getDebugPath());
             BlockPos previous = trackedAlisa.blockPosition();
             for (int index = 0; index < route.size(); index++) {
@@ -493,6 +509,7 @@ public final class AlisaVisionDebug {
         MEMORY_FRAMES.clear();
         SAFE_NODE_FRAMES.clear();
         ENTITY_FRAMES.clear();
+        knownVisionPlan = List.of();
         fieldOrigin = null;
         fieldForward = null;
         fieldRight = null;
