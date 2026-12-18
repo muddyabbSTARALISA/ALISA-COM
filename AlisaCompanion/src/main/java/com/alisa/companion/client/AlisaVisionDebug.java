@@ -135,9 +135,17 @@ public final class AlisaVisionDebug {
                 mc.player.displayClientMessage(Component.literal("[ALISA PATH] Варианты продолжения: "
                     + (counts[0] + counts[1]) + " | доступны: " + counts[0]
                     + " | запрещены: " + counts[1]), false);
-            } else if (alisa.hasDebugTarget()) {
-                mc.player.displayClientMessage(Component.literal("[ALISA PATH] Цель: "
-                    + alisa.getDebugTarget().toShortString() + " | маршрут пока рассчитывается."), false);
+            }
+            if (alisa.hasDebugTarget()) {
+                int knownNodes = alisa.getKnownSafeNavigationNodes().size();
+                int knownEdges = alisa.getKnownNavigationEdges().size();
+                String previewStatus = knownVisionPlan.isEmpty()
+                    ? "расчётный маршрут не найден"
+                    : "расчётный маршрут: " + knownVisionPlan.size() + " точек";
+                mc.player.displayClientMessage(Component.literal("[ALISA MEMORY PATH] "
+                    + previewStatus + " | безопасных точек: " + knownNodes
+                    + " | связей: " + knownEdges
+                    + " | это предварительный маршрут по памяти"), false);
             }
         }
         if (!displayVisionEnabled) {
