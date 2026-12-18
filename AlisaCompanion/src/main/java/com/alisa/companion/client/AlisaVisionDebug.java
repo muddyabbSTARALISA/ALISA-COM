@@ -48,6 +48,7 @@ public final class AlisaVisionDebug {
 
     private static final List<AABB> BLOCK_FRAMES = new ArrayList<>();
     private static final List<AABB> MEMORY_FRAMES = new ArrayList<>();
+    private static final List<AABB> SAFE_NODE_FRAMES = new ArrayList<>();
     private static final List<AABB> ENTITY_FRAMES = new ArrayList<>();
     private static Vec3 fieldOrigin;
     private static Vec3 fieldForward;
@@ -74,6 +75,7 @@ public final class AlisaVisionDebug {
         if (!displayVisionEnabled) {
             BLOCK_FRAMES.clear();
             MEMORY_FRAMES.clear();
+            SAFE_NODE_FRAMES.clear();
             ENTITY_FRAMES.clear();
             reportTicker = 0;
         }
@@ -150,6 +152,7 @@ public final class AlisaVisionDebug {
 
         BLOCK_FRAMES.clear();
         MEMORY_FRAMES.clear();
+        SAFE_NODE_FRAMES.clear();
         ENTITY_FRAMES.clear();
         Map<String, Integer> blockCounts = new LinkedHashMap<>();
         Map<String, Integer> blockKinds = new LinkedHashMap<>();
@@ -194,6 +197,11 @@ public final class AlisaVisionDebug {
             MEMORY_FRAMES.add(new AABB(rememberedPos).inflate(0.004D));
         }
 
+        List<BlockPos> safeNodes = alisa.getKnownSafeNavigationNodes();
+        for (BlockPos safeNode : safeNodes) {
+            SAFE_NODE_FRAMES.add(new AABB(safeNode).inflate(0.025D));
+        }
+
         for (Entity entity : mc.level.getEntities(alisa, alisa.getBoundingBox().inflate(RANGE),
                 candidate -> candidate != mc.player && candidate.isAlive())) {
             Vec3 delta = entity.getBoundingBox().getCenter().subtract(eye);
@@ -209,7 +217,7 @@ public final class AlisaVisionDebug {
         if (++reportTicker >= REPORT_INTERVAL) {
             reportTicker = 0;
             mc.player.displayClientMessage(Component.literal(buildReport(blockCounts, blockKinds, entityCounts, rememberedCells.size(),
-                rememberedAir, rememberedSolid, rememberedFluid, rememberedHazard)), false);
+                rememberedAir, rememberedSolid, rememberedFluid, rememberedHazard, safeNodes.size())), false);
         }
     }
 
@@ -243,7 +251,7 @@ public final class AlisaVisionDebug {
     private static String buildReport(Map<String, Integer> blocks, Map<String, Integer> kinds,
                                       Map<String, Integer> entities, int rememberedCount,
                                       int rememberedAir, int rememberedSolid,
-                                      int rememberedFluid, int rememberedHazard) {
+                                      int rememberedFluid, int rememberedHazard, int safeNodeCount) {
         StringBuilder out = new StringBuilder("[ALISA VISION] Радиус 32 | сектор 120° | данные сервера\nТИПЫ БЛОКОВ: ");
         if (kinds.isEmpty()) out.append("нет");
         else appendCounts(out, kinds);
@@ -259,6 +267,7 @@ public final class AlisaVisionDebug {
             .append(", опора/блоки: ").append(rememberedSolid)
             .append(", жидкости: ").append(rememberedFluid)
             .append(", опасные: ").append(rememberedHazard).append(')')
+            .append(" | безопасных точек: ").append(safeNodeCount)
             .append(" | сущностей: ").append(entities.values().stream().mapToInt(Integer::intValue).sum());
         return out.toString();
     }
@@ -296,6 +305,9 @@ public final class AlisaVisionDebug {
         if (displayVisionEnabled) {
             for (AABB box : MEMORY_FRAMES) {
                 LevelRenderer.renderLineBox(pose, lines, box, 0.72F, 0.42F, 1.0F, 0.48F);
+            }
+            for (AABB box : SAFE_NODE_FRAMES) {
+                LevelRenderer.renderLineBox(pose, lines, box, 0.18F, 1.0F, 0.35F, 0.9F);
             }
             for (AABB box : BLOCK_FRAMES) {
                 LevelRenderer.renderLineBox(pose, lines, box, 0.2F, 0.85F, 1.0F, 0.95F);
@@ -466,6 +478,7 @@ public final class AlisaVisionDebug {
     private static void clear() {
         BLOCK_FRAMES.clear();
         MEMORY_FRAMES.clear();
+        SAFE_NODE_FRAMES.clear();
         ENTITY_FRAMES.clear();
         fieldOrigin = null;
         fieldForward = null;
