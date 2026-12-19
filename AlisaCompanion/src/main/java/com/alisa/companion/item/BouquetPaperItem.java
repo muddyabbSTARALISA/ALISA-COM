@@ -63,7 +63,8 @@ public class BouquetPaperItem extends Item {
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack held = player.getItemInHand(hand);
         if (level.isClientSide) {
-            return player.getOffhandItem().is(FLOWERS)
+            boolean canResume = unfinished && BouquetData.readFlowers(held).size() >= 8;
+            return canResume || player.getOffhandItem().is(FLOWERS)
                 ? InteractionResultHolder.sidedSuccess(held, true)
                 : InteractionResultHolder.pass(held);
         }
@@ -92,7 +93,12 @@ public class BouquetPaperItem extends Item {
                 break;
             }
         }
-        if (!paperFound && player.getOffhandItem().is(
+        if (!paperFound && player.getMainHandItem() != held
+            && player.getMainHandItem().is(com.alisa.companion.registry.ModItems.BEAUTIFUL_PAPER.get())) {
+            player.getMainHandItem().shrink(1);
+            paperFound = true;
+        }
+        if (!paperFound && player.getOffhandItem() != held && player.getOffhandItem().is(
             com.alisa.companion.registry.ModItems.BEAUTIFUL_PAPER.get())) {
             player.getOffhandItem().shrink(1);
             paperFound = true;
