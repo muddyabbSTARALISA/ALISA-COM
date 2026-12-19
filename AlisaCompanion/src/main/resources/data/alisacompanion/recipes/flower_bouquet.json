@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "FFF",
+    "FCF",
+    "FFF"
+  ],
+  "key": {
+    "F": {
+      "tag": "alisacompanion:flowers"
+    },
+    "C": {
+      "tag": "alisacompanion:carpets"
+    }
+  },
+  "result": {
+    "item": "alisacompanion:flower_bouquet",
+    "count": 1
+  }
+}

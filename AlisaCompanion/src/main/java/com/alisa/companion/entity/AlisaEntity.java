@@ -66,6 +66,7 @@ import net.minecraft.world.phys.Vec3;
 
 public class AlisaEntity extends TamableAnimal implements GeoEntity {
     private static final String RELATIONSHIP_TAG = "AlisaRelationshipHalfPoints";
+    private static final String RELATIONSHIP_TENTHS_TAG = "AlisaRelationshipTenths";
     private static final String LAST_GIFT_TAG = "AlisaLastGiftTime";
     private static final long GIFT_COOLDOWN_TICKS = 600L; // 30 секунд, чтобы отношения можно было проверять без долгого ожидания.
     private static final double FOLLOW_SPEED = 0.34D;
@@ -95,8 +96,8 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     private static final long QUEST_TYPE_COOLDOWN_TICKS = 1200L; // 1 минута между заданиями одного типа.
     private static final long AUTO_QUEST_OFFER_TICKS = 12000L;
 
-    // Очки хранятся половинками, чтобы значения всегда были кратны 0,5.
-    private int relationshipHalfPoints = 0;
+    // Relationship is stored in tenths; legacy half-point saves are migrated on load.
+    private int relationshipTenths = 0;
     private long lastGiftGameTime = Long.MIN_VALUE;
 
     // Активное задание и защита от повторного получения награды.
@@ -1071,7 +1072,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     }
 
     public double getRelationshipPoints() {
-        return relationshipHalfPoints / 2.0D;
+        return relationshipTenths / 10.0D;
     }
 
     public String getRelationshipStatus() {
@@ -1084,8 +1085,8 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         return "Незнакомец";
     }
 
-    private void addRelationshipHalfPoints(int amount) {
-        relationshipHalfPoints = Math.max(0, Math.min(198, relationshipHalfPoints + amount));
+    private void addRelationshipTenths(int amount) {
+        relationshipTenths = Math.max(0, Math.min(990, relationshipTenths + amount));
     }
 
     private boolean isQuestTypeReady(long lastTime, long now) {
@@ -1182,7 +1183,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     }
 
     private void completeQuest(Player player, int rewardHalfPoints, String message) {
-        addRelationshipHalfPoints(rewardHalfPoints);
+        addRelationshipTenths(rewardHalfPoints * 5);
         player.displayClientMessage(Component.literal(message + " Отношения: "
             + getRelationshipPoints() + "/99 — " + getRelationshipStatus()), false);
         questType = QUEST_NONE;
@@ -1256,9 +1257,10 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     }
 
     private InteractionResult tryAcceptGift(Player player, ItemStack stack) {
+        boolean bouquet = stack.is(ModItems.FLOWER_BOUQUET.get());
         boolean favorite = stack.is(ModItems.CHOCOLATE.get()) || stack.is(ModItems.SODA.get());
         boolean ordinary = stack.is(Items.COOKIE) || stack.is(Items.SWEET_BERRIES);
-        if (!favorite && !ordinary) return InteractionResult.PASS;
+        if (!bouquet && !favorite && !ordinary) return InteractionResult.PASS;
 
         long now = this.level().getGameTime();
         if (lastGiftGameTime != Long.MIN_VALUE && now - lastGiftGameTime < GIFT_COOLDOWN_TICKS) {
@@ -1268,13 +1270,16 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
             return InteractionResult.CONSUME;
         }
 
-        String giftName = stack.is(ModItems.CHOCOLATE.get()) ? "шоколад"
+        String giftName = bouquet ? "букет цветов"
+            : stack.is(ModItems.CHOCOLATE.get()) ? "шоколад"
             : stack.is(ModItems.SODA.get()) ? "газировку" : "угощение";
+        int relationshipGain = bouquet ? 1 : favorite ? 10 : 5;
         if (!player.getAbilities().instabuild) stack.shrink(1);
-        addRelationshipHalfPoints(favorite ? 2 : 1);
+        addRelationshipTenths(relationshipGain);
         lastGiftGameTime = now;
-        player.displayClientMessage(Component.literal("Але понравилось " + giftName + "! Отношения: "
-            + getRelationshipPoints() + "/99 — " + getRelationshipStatus()), true);
+        String gainText = bouquet ? " (+0,1 к отношениям)" : "";
+        player.displayClientMessage(Component.literal("Але понравился " + giftName + "!" + gainText
+            + " Отношения: " + getRelationshipPoints() + "/99 — " + getRelationshipStatus()), true);
         return InteractionResult.CONSUME;
     }
 
@@ -1287,7 +1292,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         tag.putBoolean("AlisaHasTestWaypoint", hasTestWaypoint());
         tag.putBoolean("AlisaTestWaypointActive", hasActiveTestWaypoint());
         if (hasTestWaypoint()) tag.putLong("AlisaTestWaypoint", getTestWaypoint().asLong());
-        tag.putInt(RELATIONSHIP_TAG, relationshipHalfPoints);
+        tag.putInt(RELATIONSHIP_TENTHS_TAG, relationshipTenths);
         tag.putLong(LAST_GIFT_TAG, lastGiftGameTime);
         tag.putInt(QUEST_TYPE_TAG, questType);
         tag.putString(QUEST_ITEM_TAG, questItemId);
@@ -1332,7 +1337,9 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         selectedHotbarSlot = tag.contains(HOTBAR_SLOT_TAG)
             ? Math.max(0, Math.min(8, tag.getInt(HOTBAR_SLOT_TAG))) : 0;
         syncSelectedHotbarItem();
-        relationshipHalfPoints = Math.max(0, Math.min(198, tag.getInt(RELATIONSHIP_TAG)));
+        relationshipTenths = tag.contains(RELATIONSHIP_TENTHS_TAG)
+            ? Math.max(0, Math.min(990, tag.getInt(RELATIONSHIP_TENTHS_TAG)))
+            : Math.max(0, Math.min(198, tag.getInt(RELATIONSHIP_TAG))) * 5;
         lastGiftGameTime = tag.contains(LAST_GIFT_TAG) ? tag.getLong(LAST_GIFT_TAG) : Long.MIN_VALUE;
 
         questType = Math.max(QUEST_NONE, Math.min(QUEST_DECOR, tag.getInt(QUEST_TYPE_TAG)));

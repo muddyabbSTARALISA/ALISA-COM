@@ -24,6 +24,9 @@ public final class ModItems {
     public static final RegistryObject<Item> SODA = ITEMS.register("soda",
         () -> new Item(new Item.Properties().stacksTo(16)));
 
+    public static final RegistryObject<Item> FLOWER_BOUQUET = ITEMS.register("flower_bouquet",
+        () -> new Item(new Item.Properties().stacksTo(16)));
+
     public static final RegistryObject<Item> WAYPOINT_POINTER = ITEMS.register("waypoint_pointer",
         () -> new Item(new Item.Properties().stacksTo(1)) {
             @Override
