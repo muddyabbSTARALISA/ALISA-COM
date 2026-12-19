@@ -1,6 +1,8 @@
 package com.alisa.companion.registry;
 
 import com.alisa.companion.AlisaCompanion;
+import com.alisa.companion.item.BouquetPaperItem;
+import com.alisa.companion.item.FlowerBouquetItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.InteractionResult;
@@ -24,8 +26,14 @@ public final class ModItems {
     public static final RegistryObject<Item> SODA = ITEMS.register("soda",
         () -> new Item(new Item.Properties().stacksTo(16)));
 
+    public static final RegistryObject<Item> BEAUTIFUL_PAPER = ITEMS.register("beautiful_paper",
+        () -> new BouquetPaperItem(false));
+
+    public static final RegistryObject<Item> UNFINISHED_BOUQUET = ITEMS.register("unfinished_bouquet",
+        () -> new BouquetPaperItem(true));
+
     public static final RegistryObject<Item> FLOWER_BOUQUET = ITEMS.register("flower_bouquet",
-        () -> new Item(new Item.Properties().stacksTo(16)));
+        FlowerBouquetItem::new);
 
     public static final RegistryObject<Item> WAYPOINT_POINTER = ITEMS.register("waypoint_pointer",
         () -> new Item(new Item.Properties().stacksTo(1)) {
