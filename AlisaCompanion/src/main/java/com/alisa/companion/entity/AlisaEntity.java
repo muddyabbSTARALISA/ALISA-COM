@@ -1296,7 +1296,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
 
         boolean favorite = stack.is(ModItems.CHOCOLATE.get()) || stack.is(ModItems.SODA.get());
         boolean ordinary = stack.is(Items.COOKIE) || stack.is(Items.SWEET_BERRIES);
-        if (!bouquet && !favorite && !ordinary) return InteractionResult.PASS;
+        if (!favorite && !ordinary) return InteractionResult.PASS;
 
         long now = this.level().getGameTime();
         if (lastGiftGameTime != Long.MIN_VALUE && now - lastGiftGameTime < GIFT_COOLDOWN_TICKS) {
