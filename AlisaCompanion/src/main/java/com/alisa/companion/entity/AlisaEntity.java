@@ -1273,11 +1273,11 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         String giftName = bouquet ? "букет цветов"
             : stack.is(ModItems.CHOCOLATE.get()) ? "шоколад"
             : stack.is(ModItems.SODA.get()) ? "газировку" : "угощение";
-        int relationshipGain = bouquet ? 1 : favorite ? 10 : 5;
+        int relationshipGain = bouquet ? 5 : favorite ? 10 : 5;
         if (!player.getAbilities().instabuild) stack.shrink(1);
         addRelationshipTenths(relationshipGain);
         lastGiftGameTime = now;
-        String gainText = bouquet ? " (+0,1 к отношениям)" : "";
+        String gainText = bouquet ? " (+0,5 к отношениям)" : "";
         player.displayClientMessage(Component.literal("Але понравился " + giftName + "!" + gainText
             + " Отношения: " + getRelationshipPoints() + "/99 — " + getRelationshipStatus()), true);
         return InteractionResult.CONSUME;
