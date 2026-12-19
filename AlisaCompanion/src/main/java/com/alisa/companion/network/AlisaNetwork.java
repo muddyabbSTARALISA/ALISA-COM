@@ -27,6 +27,11 @@ public final class AlisaNetwork {
             .decoder(BouquetThreadPullPacket::decode)
             .consumerMainThread(BouquetThreadPullPacket::handle)
             .add();
+        CHANNEL.messageBuilder(BouquetFlowerPlacePacket.class, 2)
+            .encoder(BouquetFlowerPlacePacket::encode)
+            .decoder(BouquetFlowerPlacePacket::decode)
+            .consumerMainThread(BouquetFlowerPlacePacket::handle)
+            .add();
     }
 
     public static void sendMenuAction(int entityId, int action) {
@@ -35,6 +40,10 @@ public final class AlisaNetwork {
 
     public static void sendBouquetThreadPull() {
         CHANNEL.sendToServer(new BouquetThreadPullPacket());
+    }
+
+    public static void sendBouquetFlowerPlace(int flowerIndex) {
+        CHANNEL.sendToServer(new BouquetFlowerPlacePacket(flowerIndex));
     }
 
     public record MenuActionPacket(int entityId, int action) {
@@ -68,6 +77,25 @@ public final class AlisaNetwork {
                 case 5 -> alisa.openCompanionInventory(player);
                 case 6 -> alisa.toggleTeleport(player);
                 default -> { }
+            }
+            context.setPacketHandled(true);
+        }
+    }
+
+
+    public record BouquetFlowerPlacePacket(int flowerIndex) {
+        static void encode(BouquetFlowerPlacePacket packet, FriendlyByteBuf buffer) {
+            buffer.writeVarInt(packet.flowerIndex);
+        }
+        static BouquetFlowerPlacePacket decode(FriendlyByteBuf buffer) {
+            return new BouquetFlowerPlacePacket(buffer.readVarInt());
+        }
+        static void handle(BouquetFlowerPlacePacket packet,
+                           java.util.function.Supplier<net.minecraftforge.network.NetworkEvent.Context> contextSupplier) {
+            net.minecraftforge.network.NetworkEvent.Context context = contextSupplier.get();
+            ServerPlayer player = context.getSender();
+            if (player != null && player.containerMenu instanceof BouquetMinigameMenu menu) {
+                menu.placeFlower(packet.flowerIndex, player);
             }
             context.setPacketHandled(true);
         }
