@@ -35,6 +35,7 @@ public final class BouquetCraftingEvents {
         }
 
         event.setCanceled(true);
+        event.setCancellationResult(InteractionResult.CONSUME);
         if (level.isClientSide) return;
 
         boolean hasCarpet = player.getInventory().items.stream()
