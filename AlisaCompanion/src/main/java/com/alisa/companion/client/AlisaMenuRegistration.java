@@ -16,7 +16,7 @@ public final class AlisaMenuRegistration {
     public static void onClientSetup(FMLClientSetupEvent event) {
         event.enqueueWork(() -> {
             MenuScreens.register(ModMenuTypes.ALISA_INVENTORY.get(), AlisaInventoryScreen::new);
-            MenuScreens.register(ModMenuTypes.BOUQUET.get(), BouquetScreen::new);
+            MenuScreens.register(ModMenuTypes.BOUQUET_MINIGAME.get(), BouquetMinigameScreen::new);
         });
     }
 }
