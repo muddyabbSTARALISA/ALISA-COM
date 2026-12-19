@@ -4,9 +4,10 @@ import com.alisa.companion.menu.BouquetMinigameMenu;
 import com.alisa.companion.network.AlisaNetwork;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.MenuAccess;
 import net.minecraft.network.chat.Component;
 
-public final class BouquetMinigameScreen extends Screen {
+public final class BouquetMinigameScreen extends Screen implements MenuAccess<BouquetMinigameMenu> {
     private static final int[][] FLOWER_BASE = {
         {18, 18}, {108, 8}, {202, 18}, {10, 70},
         {210, 70}, {18, 126}, {108, 138}, {202, 126}
@@ -25,6 +26,11 @@ public final class BouquetMinigameScreen extends Screen {
     }
 
     private final BouquetMinigameMenu menu;
+
+    @Override
+    public BouquetMinigameMenu getMenu() {
+        return menu;
+    }
 
     @Override
     public void tick() {
