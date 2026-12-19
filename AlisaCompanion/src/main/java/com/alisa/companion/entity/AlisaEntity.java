@@ -68,7 +68,10 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     private static final String RELATIONSHIP_TAG = "AlisaRelationshipHalfPoints";
     private static final String RELATIONSHIP_TENTHS_TAG = "AlisaRelationshipTenths";
     private static final String LAST_GIFT_TAG = "AlisaLastGiftTime";
-    private static final long GIFT_COOLDOWN_TICKS = 600L; // 30 секунд, чтобы отношения можно было проверять без долгого ожидания.
+    private static final String BOUQUET_GIFT_STAGE_TAG = "AlisaBouquetGiftStage";
+    private static final String BOUQUET_GIFT_STAGE_TIME_TAG = "AlisaBouquetGiftStageTime";
+    private static final long GIFT_COOLDOWN_TICKS = 600L; // 30 секунд для обычных угощений.
+    private static final long GIFT_VALUE_RECOVERY_TICKS = 1200L; // одна ступень ценности за минуту.
     private static final double FOLLOW_SPEED = 0.34D;
     private static final double WANDER_SPEED = 0.22D;
 
@@ -99,6 +102,9 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     // Relationship is stored in tenths; legacy half-point saves are migrated on load.
     private int relationshipTenths = 0;
     private long lastGiftGameTime = Long.MIN_VALUE;
+    // Bouquet value is tracked separately from food/sweets: 2, 1, 0.5, 0.5, then 0.
+    private int bouquetGiftStage = 0;
+    private long bouquetGiftStageTime = Long.MIN_VALUE;
 
     // Активное задание и защита от повторного получения награды.
     private int questType = QUEST_NONE;
@@ -1257,7 +1263,37 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     }
 
     private InteractionResult tryAcceptGift(Player player, ItemStack stack) {
-        boolean bouquet = stack.is(ModItems.FLOWER_BOUQUET.get());
+        // A bouquet is a gift, not food. Its diminishing value and recovery timer
+        // are independent from the cooldown and rewards of edible treats.
+        if (stack.is(ModItems.FLOWER_BOUQUET.get())) {
+            long now = this.level().getGameTime();
+            if (bouquetGiftStageTime != Long.MIN_VALUE && now > bouquetGiftStageTime) {
+                long elapsed = now - bouquetGiftStageTime;
+                int recoveredStages = (int) Math.min(5L, elapsed / GIFT_VALUE_RECOVERY_TICKS);
+                if (recoveredStages > 0) {
+                    bouquetGiftStage = Math.max(0, bouquetGiftStage - recoveredStages);
+                }
+            }
+
+            int relationshipGain = switch (bouquetGiftStage) {
+                case 0 -> 20; // +2
+                case 1 -> 10; // +1
+                case 2, 3 -> 5; // +0.5
+                default -> 0;
+            };
+            if (!player.getAbilities().instabuild) stack.shrink(1);
+            if (relationshipGain > 0) addRelationshipTenths(relationshipGain);
+            bouquetGiftStage = Math.min(5, bouquetGiftStage + 1);
+            bouquetGiftStageTime = now;
+
+            String gainText = relationshipGain == 20 ? " (+2 к отношениям)"
+                : relationshipGain == 10 ? " (+1 к отношениям)"
+                : relationshipGain == 5 ? " (+0,5 к отношениям)" : " (отношения не изменились)";
+            player.displayClientMessage(Component.literal("Але понравился букет цветов!" + gainText
+                + " Отношения: " + getRelationshipPoints() + "/99 — " + getRelationshipStatus()), true);
+            return InteractionResult.CONSUME;
+        }
+
         boolean favorite = stack.is(ModItems.CHOCOLATE.get()) || stack.is(ModItems.SODA.get());
         boolean ordinary = stack.is(Items.COOKIE) || stack.is(Items.SWEET_BERRIES);
         if (!bouquet && !favorite && !ordinary) return InteractionResult.PASS;
@@ -1270,15 +1306,13 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
             return InteractionResult.CONSUME;
         }
 
-        String giftName = bouquet ? "букет цветов"
-            : stack.is(ModItems.CHOCOLATE.get()) ? "шоколад"
+        String giftName = stack.is(ModItems.CHOCOLATE.get()) ? "шоколад"
             : stack.is(ModItems.SODA.get()) ? "газировку" : "угощение";
-        int relationshipGain = bouquet ? 5 : favorite ? 10 : 5;
+        int relationshipGain = favorite ? 10 : 5;
         if (!player.getAbilities().instabuild) stack.shrink(1);
         addRelationshipTenths(relationshipGain);
         lastGiftGameTime = now;
-        String gainText = bouquet ? " (+0,5 к отношениям)" : "";
-        player.displayClientMessage(Component.literal("Але понравился " + giftName + "!" + gainText
+        player.displayClientMessage(Component.literal("Але понравился " + giftName + "!"
             + " Отношения: " + getRelationshipPoints() + "/99 — " + getRelationshipStatus()), true);
         return InteractionResult.CONSUME;
     }
@@ -1294,6 +1328,8 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         if (hasTestWaypoint()) tag.putLong("AlisaTestWaypoint", getTestWaypoint().asLong());
         tag.putInt(RELATIONSHIP_TENTHS_TAG, relationshipTenths);
         tag.putLong(LAST_GIFT_TAG, lastGiftGameTime);
+        tag.putInt(BOUQUET_GIFT_STAGE_TAG, bouquetGiftStage);
+        tag.putLong(BOUQUET_GIFT_STAGE_TIME_TAG, bouquetGiftStageTime);
         tag.putInt(QUEST_TYPE_TAG, questType);
         tag.putString(QUEST_ITEM_TAG, questItemId);
         tag.putInt(QUEST_PROGRESS_TAG, questProgress);
@@ -1341,6 +1377,9 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
             ? Math.max(0, Math.min(990, tag.getInt(RELATIONSHIP_TENTHS_TAG)))
             : Math.max(0, Math.min(198, tag.getInt(RELATIONSHIP_TAG))) * 5;
         lastGiftGameTime = tag.contains(LAST_GIFT_TAG) ? tag.getLong(LAST_GIFT_TAG) : Long.MIN_VALUE;
+        bouquetGiftStage = Math.max(0, Math.min(5, tag.getInt(BOUQUET_GIFT_STAGE_TAG)));
+        bouquetGiftStageTime = tag.contains(BOUQUET_GIFT_STAGE_TIME_TAG)
+            ? tag.getLong(BOUQUET_GIFT_STAGE_TIME_TAG) : Long.MIN_VALUE;
 
         questType = Math.max(QUEST_NONE, Math.min(QUEST_DECOR, tag.getInt(QUEST_TYPE_TAG)));
         questItemId = tag.getString(QUEST_ITEM_TAG);
