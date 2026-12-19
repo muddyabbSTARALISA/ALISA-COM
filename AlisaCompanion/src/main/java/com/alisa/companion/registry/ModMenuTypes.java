@@ -2,6 +2,7 @@ package com.alisa.companion.registry;
 
 import com.alisa.companion.AlisaCompanion;
 import com.alisa.companion.menu.AlisaInventoryMenu;
+import com.alisa.companion.menu.BouquetMenu;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraftforge.common.extensions.IForgeMenuType;
 import net.minecraftforge.registries.DeferredRegister;
@@ -14,6 +15,9 @@ public final class ModMenuTypes {
 
     public static final RegistryObject<MenuType<AlisaInventoryMenu>> ALISA_INVENTORY =
         MENUS.register("alisa_inventory", () -> IForgeMenuType.create(AlisaInventoryMenu::new));
+
+    public static final RegistryObject<MenuType<BouquetMenu>> BOUQUET =
+        MENUS.register("bouquet", () -> IForgeMenuType.create(BouquetMenu::new));
 
     private ModMenuTypes() { }
 }
