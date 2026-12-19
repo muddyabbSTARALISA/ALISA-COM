@@ -2,6 +2,7 @@ package com.alisa.companion.client;
 
 import com.alisa.companion.entity.AlisaEntity;
 import com.alisa.companion.network.AlisaNetwork;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
@@ -18,34 +19,38 @@ public class AlisaMenuScreen extends Screen {
     private static final int MSG = 7;
 
     private final int entityId;
-    private final String relationship;
-    private final double relationshipPoints;
-    private final float health;
-    private final float maxHealth;
-    private final int armor;
     private boolean staying;
     private boolean teleportEnabled;
     private int page = HOME;
+    private Button heartButton;
 
     public AlisaMenuScreen(AlisaEntity alisa) {
         super(Component.literal("Алиса"));
         this.entityId = alisa.getId();
-        this.relationship = alisa.getRelationshipStatus();
-        this.relationshipPoints = alisa.getRelationshipPoints();
-        this.health = alisa.getHealth();
-        this.maxHealth = alisa.getMaxHealth();
-        this.armor = alisa.getArmorValue();
         this.staying = alisa.isOrderedToSit();
         this.teleportEnabled = alisa.isTeleportEnabled();
     }
 
+    private AlisaEntity getAlisa() {
+        if (Minecraft.getInstance().level == null) return null;
+        return Minecraft.getInstance().level.getEntity(entityId) instanceof AlisaEntity alisa
+            ? alisa : null;
+    }
+
+    private double relationshipPoints() {
+        AlisaEntity alisa = getAlisa();
+        return alisa == null ? 0.0D : alisa.getRelationshipPoints();
+    }
+
+    private String relationshipStatus() {
+        AlisaEntity alisa = getAlisa();
+        return alisa == null ? "Недоступна" : alisa.getRelationshipStatus();
+    }
+
     @Override
     protected void init() {
-        if (page == HOME) {
-            initHome();
-        } else {
-            initSection();
-        }
+        if (page == HOME) initHome();
+        else initSection();
     }
 
     private void initHome() {
@@ -63,8 +68,9 @@ public class AlisaMenuScreen extends Screen {
         addHomeButton("SHM — Дом", SHM, cx, cy, 150, rx, ry, buttonWidth, buttonHeight);
         addHomeButton("MSG — Диалоги", MSG, cx, cy, 210, rx, ry, buttonWidth, buttonHeight);
 
-        addRenderableWidget(Button.builder(Component.literal("♥  HRT"), button -> openPage(HRT))
-            .bounds(cx - 42, cy - 15, 84, 30).build());
+        heartButton = Button.builder(Component.literal("♥ 0/99"), button -> openPage(HRT))
+            .bounds(cx - 42, cy - 15, 84, 30).build();
+        addRenderableWidget(heartButton);
     }
 
     private void addHomeButton(String label, int targetPage, int cx, int cy, int angleDegrees,
@@ -140,6 +146,12 @@ public class AlisaMenuScreen extends Screen {
         this.renderBackground(graphics);
         int cx = this.width / 2;
         int cy = this.height / 2;
+        AlisaEntity alisa = getAlisa();
+        double points = alisa == null ? 0.0D : alisa.getRelationshipPoints();
+
+        if (heartButton != null && page == HOME) {
+            heartButton.setMessage(Component.literal("♥ " + formatPoints(points) + "/99"));
+        }
 
         if (page == HOME) {
             int panelWidth = Math.min(430, this.width - 24);
@@ -159,13 +171,19 @@ public class AlisaMenuScreen extends Screen {
                 int cardX = Math.min(this.width - 164, cx + 55);
                 int cardY = Math.max(8, cy - 44);
                 graphics.fill(cardX, cardY, cardX + 154, cardY + 78, 0xF018181F);
-                graphics.drawString(this.font, "Отношения: " + relationship, cardX + 7, cardY + 7, 0xFFF0C2D0);
-                graphics.drawString(this.font, "Очки: " + relationshipPoints + " / 99", cardX + 7, cardY + 22, 0xFFFFFFFF);
-                graphics.drawString(this.font, "HP: " + format(health) + " / " + format(maxHealth), cardX + 7, cardY + 37, 0xFFFFFFFF);
-                graphics.drawString(this.font, "Броня: " + armor, cardX + 7, cardY + 52, 0xFFBFC0CB);
+                graphics.drawString(this.font, "Отношения: " + relationshipStatus(),
+                    cardX + 7, cardY + 7, 0xFFF0C2D0);
+                graphics.drawString(this.font, "Очки: " + formatPoints(points) + " / 99",
+                    cardX + 7, cardY + 22, 0xFFFFFFFF);
+                graphics.drawString(this.font, "HP: " + format(alisa == null ? 0 : alisa.getHealth())
+                    + " / " + format(alisa == null ? 0 : alisa.getMaxHealth()),
+                    cardX + 7, cardY + 37, 0xFFFFFFFF);
+                graphics.drawString(this.font, "Броня: " + (alisa == null ? 0 : alisa.getArmorValue()),
+                    cardX + 7, cardY + 52, 0xFFBFC0CB);
             }
 
-            graphics.drawCenteredString(this.font, "Выбери раздел", cx, Math.min(this.height - 15, cy + 126), 0xFFBFC0CB);
+            graphics.drawCenteredString(this.font, "Выбери раздел", cx,
+                Math.min(this.height - 15, cy + 126), 0xFFBFC0CB);
         } else {
             int panelWidth = Math.min(390, this.width - 24);
             int panelHeight = Math.min(210, this.height - 24);
@@ -178,15 +196,31 @@ public class AlisaMenuScreen extends Screen {
         }
 
         super.render(graphics, mouseX, mouseY, partialTick);
+
+        // A live fill bar under the central heart reflects the server-synchronised relationship score.
+        if (page == HOME && heartButton != null) {
+            int barX = heartButton.getX() + 12;
+            int barY = heartButton.getY() + 24;
+            int barWidth = 60;
+            graphics.fill(barX, barY, barX + barWidth, barY + 3, 0xFF4A3038);
+            int fill = (int) Math.round(barWidth * Math.max(0.0D, Math.min(99.0D, points)) / 99.0D);
+            if (fill > 0) graphics.fill(barX, barY, barX + fill, barY + 3, 0xFFE45C78);
+        }
     }
 
     private void renderSectionText(GuiGraphics graphics, int cx, int top) {
+        AlisaEntity alisa = getAlisa();
+        double points = alisa == null ? 0.0D : alisa.getRelationshipPoints();
         switch (page) {
             case HRT -> {
-                graphics.drawCenteredString(this.font, "Отношения: " + relationship, cx, top + 48, 0xFFF0C2D0);
-                graphics.drawCenteredString(this.font, "Очки отношений: " + relationshipPoints + " / 99", cx, top + 66, 0xFFFFFFFF);
-                graphics.drawCenteredString(this.font, "HP: " + format(health) + " / " + format(maxHealth), cx, top + 84, 0xFFFFFFFF);
-                graphics.drawCenteredString(this.font, "Броня: " + armor, cx, top + 102, 0xFFFFFFFF);
+                graphics.drawCenteredString(this.font, "Отношения: " + relationshipStatus(),
+                    cx, top + 48, 0xFFF0C2D0);
+                graphics.drawCenteredString(this.font, "Очки отношений: " + formatPoints(points) + " / 99",
+                    cx, top + 66, 0xFFFFFFFF);
+                graphics.drawCenteredString(this.font, "HP: " + format(alisa == null ? 0 : alisa.getHealth())
+                    + " / " + format(alisa == null ? 0 : alisa.getMaxHealth()), cx, top + 84, 0xFFFFFFFF);
+                graphics.drawCenteredString(this.font, "Броня: " + (alisa == null ? 0 : alisa.getArmorValue()),
+                    cx, top + 102, 0xFFFFFFFF);
                 graphics.drawCenteredString(this.font, "Любит шоколад и газировку", cx, top + 132, 0xFFBFC0CB);
                 graphics.drawCenteredString(this.font, "Предпочитает чёрный и белый цвета", cx, top + 146, 0xFFBFC0CB);
             }
@@ -240,6 +274,11 @@ public class AlisaMenuScreen extends Screen {
 
     private static String format(float value) {
         return String.format(java.util.Locale.ROOT, "%.1f", value);
+    }
+
+    private static String formatPoints(double value) {
+        String formatted = String.format(java.util.Locale.ROOT, "%.1f", value);
+        return formatted.endsWith(".0") ? formatted.substring(0, formatted.length() - 2) : formatted;
     }
 
     @Override
