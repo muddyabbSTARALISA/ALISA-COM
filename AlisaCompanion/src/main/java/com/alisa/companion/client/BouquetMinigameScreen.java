@@ -47,7 +47,7 @@ public final class BouquetMinigameScreen extends AbstractContainerScreen<Bouquet
 
     @Override
     protected void renderSlot(GuiGraphics graphics, Slot slot) {
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i <= 8; i++) {
             if (slot == menu.getSlot(i)) return;
         }
         super.renderSlot(graphics, slot);
