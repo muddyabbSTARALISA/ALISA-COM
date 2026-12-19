@@ -101,6 +101,8 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
 
     // Relationship is stored in tenths; legacy half-point saves are migrated on load.
     private int relationshipTenths = 0;
+    private static final EntityDataAccessor<Integer> DATA_RELATIONSHIP_TENTHS =
+        SynchedEntityData.defineId(AlisaEntity.class, EntityDataSerializers.INT);
     private long lastGiftGameTime = Long.MIN_VALUE;
     // Bouquet value is tracked separately from food/sweets: 2, 1, 0.5, 0.5, then 0.
     private int bouquetGiftStage = 0;
@@ -176,6 +178,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     protected void defineSynchedData() {
         super.defineSynchedData();
         this.entityData.define(DATA_SELECTED_HOTBAR_ITEM, ItemStack.EMPTY);
+        this.entityData.define(DATA_RELATIONSHIP_TENTHS, 0);
         this.entityData.define(DATA_OFFHAND_ITEM, ItemStack.EMPTY);
         this.entityData.define(DATA_HAS_TEST_WAYPOINT, false);
         this.entityData.define(DATA_TEST_WAYPOINT, BlockPos.ZERO);
@@ -1078,7 +1081,9 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     }
 
     public double getRelationshipPoints() {
-        return relationshipTenths / 10.0D;
+        int value = this.level().isClientSide
+            ? this.entityData.get(DATA_RELATIONSHIP_TENTHS) : relationshipTenths;
+        return value / 10.0D;
     }
 
     public String getRelationshipStatus() {
@@ -1093,6 +1098,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
 
     private void addRelationshipTenths(int amount) {
         relationshipTenths = Math.max(0, Math.min(990, relationshipTenths + amount));
+        this.entityData.set(DATA_RELATIONSHIP_TENTHS, relationshipTenths);
     }
 
     private boolean isQuestTypeReady(long lastTime, long now) {
@@ -1376,6 +1382,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         relationshipTenths = tag.contains(RELATIONSHIP_TENTHS_TAG)
             ? Math.max(0, Math.min(990, tag.getInt(RELATIONSHIP_TENTHS_TAG)))
             : Math.max(0, Math.min(198, tag.getInt(RELATIONSHIP_TAG))) * 5;
+        this.entityData.set(DATA_RELATIONSHIP_TENTHS, relationshipTenths);
         lastGiftGameTime = tag.contains(LAST_GIFT_TAG) ? tag.getLong(LAST_GIFT_TAG) : Long.MIN_VALUE;
         bouquetGiftStage = Math.max(0, Math.min(5, tag.getInt(BOUQUET_GIFT_STAGE_TAG)));
         bouquetGiftStageTime = tag.contains(BOUQUET_GIFT_STAGE_TIME_TAG)
