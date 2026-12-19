@@ -4,40 +4,20 @@ import com.alisa.companion.item.BouquetData;
 import com.alisa.companion.registry.ModItems;
 import com.alisa.companion.registry.ModMenuTypes;
 import net.minecraft.network.FriendlyByteBuf;
-import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.DataSlot;
-import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import java.util.ArrayList;
 import java.util.List;
 
 public final class BouquetMinigameMenu extends AbstractContainerMenu {
     private final List<ItemStack> originalFlowers = new ArrayList<>();
-    private final DataSlot placedFlowers = DataSlot.standalone();
+    private final DataSlot placedMask = DataSlot.standalone();
     private final DataSlot phase = DataSlot.standalone();
-    private boolean handlingCenter;
     private boolean completed;
     private boolean returnedIngredients;
-
-    private final SimpleContainer flowerContainer = new SimpleContainer(9) {
-        @Override
-        public void setChanged() {
-            if (!handlingCenter) {
-                ItemStack center = getItem(8);
-                if (!center.isEmpty()) {
-                    handlingCenter = true;
-                    removeItemNoUpdate(8);
-                    placedFlowers.set(Math.min(8, placedFlowers.get() + 1));
-                    if (placedFlowers.get() >= 8) phase.set(1);
-                    handlingCenter = false;
-                }
-            }
-            super.setChanged();
-        }
-    };
 
     public BouquetMinigameMenu(int containerId, Inventory inventory, List<ItemStack> flowers) {
         super(ModMenuTypes.BOUQUET_MINIGAME.get(), containerId);
@@ -45,34 +25,11 @@ public final class BouquetMinigameMenu extends AbstractContainerMenu {
             ItemStack flower = i < flowers.size() ? flowers.get(i).copy() : ItemStack.EMPTY;
             if (!flower.isEmpty()) {
                 flower.setCount(1);
-                originalFlowers.add(flower.copy());
+                originalFlowers.add(flower);
             }
         }
-
-        int[][] positions = {
-            {18, 18}, {108, 8}, {202, 18}, {10, 70},
-            {210, 70}, {18, 126}, {108, 138}, {202, 126}
-        };
-        for (int i = 0; i < 8; i++) {
-            addSlot(new Slot(flowerContainer, i, positions[i][0], positions[i][1]) {
-                @Override public boolean mayPlace(ItemStack stack) { return stack.is(com.alisa.companion.item.BouquetPaperItem.FLOWERS); }
-                @Override public int getMaxStackSize() { return 1; }
-                @Override public int getMaxStackSize(ItemStack stack) { return 1; }
-            });
-        }
-        addSlot(new Slot(flowerContainer, 8, 112, 78) {
-            @Override public boolean mayPlace(ItemStack stack) { return stack.is(com.alisa.companion.item.BouquetPaperItem.FLOWERS); }
-            @Override public boolean mayPickup(Player player) { return false; }
-            @Override public int getMaxStackSize() { return 1; }
-            @Override public int getMaxStackSize(ItemStack stack) { return 1; }
-        });
-
-        addDataSlot(placedFlowers);
+        addDataSlot(placedMask);
         addDataSlot(phase);
-
-        for (int i = 0; i < originalFlowers.size() && i < 8; i++) {
-            flowerContainer.setItem(i, originalFlowers.get(i).copy());
-        }
     }
 
     public BouquetMinigameMenu(int containerId, Inventory inventory, FriendlyByteBuf buffer) {
@@ -88,11 +45,35 @@ public final class BouquetMinigameMenu extends AbstractContainerMenu {
         return flowers;
     }
 
-    public int getPlacedFlowers() { return placedFlowers.get(); }
-    public boolean isThreadPhase() { return phase.get() == 1; }
+    public ItemStack getFlower(int index) {
+        return index >= 0 && index < originalFlowers.size()
+            ? originalFlowers.get(index) : ItemStack.EMPTY;
+    }
+
+    public boolean isFlowerPlaced(int index) {
+        return index >= 0 && index < 8 && (placedMask.get() & (1 << index)) != 0;
+    }
+
+    public int getPlacedFlowers() {
+        return Integer.bitCount(placedMask.get());
+    }
+
+    public boolean isThreadPhase() {
+        return phase.get() == 1;
+    }
+
+    public void placeFlower(int index, Player player) {
+        if (player.level().isClientSide || player.containerMenu != this
+            || phase.get() != 0 || index < 0 || index >= originalFlowers.size()
+            || isFlowerPlaced(index)) return;
+
+        placedMask.set(placedMask.get() | (1 << index));
+        if (getPlacedFlowers() >= 8) phase.set(1);
+        broadcastChanges();
+    }
 
     public void finishWithThread(Player player) {
-        if (completed || phase.get() != 1 || placedFlowers.get() < 8
+        if (completed || phase.get() != 1 || getPlacedFlowers() < 8
             || player.containerMenu != this || player.level().isClientSide) return;
         completed = true;
         player.getInventory().placeItemBackInInventory(BouquetData.createFinished(originalFlowers));
