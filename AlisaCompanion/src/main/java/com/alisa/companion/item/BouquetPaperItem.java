@@ -40,6 +40,9 @@ public class BouquetPaperItem extends Item {
         if (level.isClientSide) return InteractionResult.SUCCESS;
 
         ItemStack held = context.getItemInHand();
+        if (unfinished && resumeIfComplete(player, context.getHand(), held)) {
+            return InteractionResult.CONSUME;
+        }
         ItemStack offhand = player.getOffhandItem();
         if (offhand.is(FLOWERS)) {
             return addFlower(player, context.getHand(), held,
@@ -59,7 +62,14 @@ public class BouquetPaperItem extends Item {
     @Override
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack held = player.getItemInHand(hand);
-        if (level.isClientSide) return InteractionResultHolder.sidedSuccess(held, true);
+        if (level.isClientSide) {
+            return player.getOffhandItem().is(FLOWERS)
+                ? InteractionResultHolder.sidedSuccess(held, true)
+                : InteractionResultHolder.pass(held);
+        }
+        if (unfinished && resumeIfComplete(player, hand, held)) {
+            return InteractionResultHolder.sidedSuccess(player.getItemInHand(hand), false);
+        }
         ItemStack offhand = player.getOffhandItem();
         if (!offhand.is(FLOWERS)) return InteractionResultHolder.pass(held);
 
@@ -68,6 +78,34 @@ public class BouquetPaperItem extends Item {
         return result.consumesAction()
             ? InteractionResultHolder.sidedSuccess(player.getItemInHand(hand), false)
             : InteractionResultHolder.pass(held);
+    }
+
+    private boolean resumeIfComplete(Player player, InteractionHand hand, ItemStack held) {
+        List<ItemStack> flowers = BouquetData.readFlowers(held);
+        if (flowers.size() < 8) return false;
+
+        boolean paperFound = false;
+        for (ItemStack stack : player.getInventory().items) {
+            if (stack.is(com.alisa.companion.registry.ModItems.BEAUTIFUL_PAPER.get())) {
+                stack.shrink(1);
+                paperFound = true;
+                break;
+            }
+        }
+        if (!paperFound && player.getOffhandItem().is(
+            com.alisa.companion.registry.ModItems.BEAUTIFUL_PAPER.get())) {
+            player.getOffhandItem().shrink(1);
+            paperFound = true;
+        }
+        if (!paperFound) {
+            player.displayClientMessage(Component.literal(
+                "Чтобы продолжить сборку, нужна красивая бумага."), true);
+            return true;
+        }
+
+        player.setItemInHand(hand, ItemStack.EMPTY);
+        openMinigame(player, flowers);
+        return true;
     }
 
     private InteractionResult addFlower(Player player, InteractionHand hand, ItemStack held,
