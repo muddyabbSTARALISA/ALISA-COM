@@ -26,8 +26,8 @@ public final class BouquetMinigameScreen extends AbstractContainerScreen<Bouquet
     }
 
     @Override
-    protected void containerTick() {
-        super.containerTick();
+    public void tick() {
+        super.tick();
         animationTick++;
     }
 
