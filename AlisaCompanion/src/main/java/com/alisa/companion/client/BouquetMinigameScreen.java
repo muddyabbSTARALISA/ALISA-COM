@@ -10,6 +10,10 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
 public final class BouquetMinigameScreen extends AbstractContainerScreen<BouquetMinigameMenu> {
+    private static final int[][] FLOWER_BASE = {
+        {18, 18}, {108, 8}, {202, 18}, {10, 70},
+        {210, 70}, {18, 126}, {108, 138}, {202, 126}
+    };
     private boolean draggingThread;
     private double threadStartX;
     private double threadStartY;
@@ -26,23 +30,27 @@ public final class BouquetMinigameScreen extends AbstractContainerScreen<Bouquet
     }
 
     @Override
-    public void tick() {
-        super.tick();
+    protected void containerTick() {
+        super.containerTick();
         animationTick++;
     }
 
-    private void updateFloatingSlots() {
-        if (menu.isThreadPhase()) return;
-        int[][] base = {
-            {18, 18}, {108, 8}, {202, 18}, {10, 70},
-            {210, 70}, {18, 126}, {108, 138}, {202, 126}
-        };
+    private int flowerX(int index) {
+        double phase = animationTick * 0.075D + index * 0.91D;
+        return FLOWER_BASE[index][0] + (int) Math.round(Math.sin(phase) * 7.0D);
+    }
+
+    private int flowerY(int index) {
+        double phase = animationTick * 0.075D + index * 0.91D;
+        return FLOWER_BASE[index][1] + (int) Math.round(Math.cos(phase * 0.83D) * 5.0D);
+    }
+
+    @Override
+    protected void renderSlot(GuiGraphics graphics, Slot slot) {
         for (int i = 0; i < 8; i++) {
-            Slot slot = menu.getSlot(i);
-            double phase = animationTick * 0.075D + i * 0.91D;
-            slot.x = base[i][0] + (int) Math.round(Math.sin(phase) * 7.0D);
-            slot.y = base[i][1] + (int) Math.round(Math.cos(phase * 0.83D) * 5.0D);
+            if (slot == menu.getSlot(i)) return;
         }
+        super.renderSlot(graphics, slot);
     }
 
     @Override
@@ -85,9 +93,23 @@ public final class BouquetMinigameScreen extends AbstractContainerScreen<Bouquet
 
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
-        updateFloatingSlots();
         renderBackground(graphics);
         super.render(graphics, mouseX, mouseY, partialTick);
+
+        if (!menu.isThreadPhase()) {
+            for (int i = 0; i < 8; i++) {
+                Slot slot = menu.getSlot(i);
+                if (!slot.hasItem()) continue;
+                int px = leftPos + flowerX(i);
+                int py = topPos + flowerY(i);
+                graphics.fill(px - 2, py - 2, px + 18, py + 18, 0x553D3440);
+                graphics.renderItem(slot.getItem(), px, py);
+                graphics.renderItemDecorations(font, slot.getItem(), px, py);
+                if (mouseX >= px && mouseX < px + 16 && mouseY >= py && mouseY < py + 16) {
+                    renderTooltip(graphics, slot.getItem(), mouseX, mouseY);
+                }
+            }
+        }
         renderTooltip(graphics, mouseX, mouseY);
     }
 
@@ -102,6 +124,18 @@ public final class BouquetMinigameScreen extends AbstractContainerScreen<Bouquet
                 threadStartY = mouseY;
                 return true;
             }
+        } else if (button == 0) {
+            for (int i = 0; i < 8; i++) {
+                Slot slot = menu.getSlot(i);
+                if (!slot.hasItem()) continue;
+                int px = leftPos + flowerX(i);
+                int py = topPos + flowerY(i);
+                if (mouseX >= px - 2 && mouseX <= px + 18
+                    && mouseY >= py - 2 && mouseY <= py + 18) {
+                    slotClicked(slot, i, 0, ClickType.PICKUP);
+                    return true;
+                }
+            }
         }
         return super.mouseClicked(mouseX, mouseY, button);
     }
@@ -109,7 +143,7 @@ public final class BouquetMinigameScreen extends AbstractContainerScreen<Bouquet
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button,
                                 double dragX, double dragY) {
-        if (draggingThread) return true;
+        if (draggingThread || !menu.getCarried().isEmpty()) return true;
         return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
     }
 
