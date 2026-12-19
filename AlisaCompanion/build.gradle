@@ -1,3 +1,6 @@
+import java.io.ByteArrayInputStream
+import java.util.zip.GZIPInputStream
+
 plugins {
     id 'eclipse'
     id 'idea'
@@ -58,6 +61,38 @@ processResources {
     filesMatching(['META-INF/mods.toml', 'pack.mcmeta']) {
         expand replaceProperties + [project: project]
     }
+}
+
+def tempModelSourceDir = file('model_sources')
+def tempModelOutputDir = layout.buildDirectory.dir('generated/resources/alisaTemp')
+
+tasks.register('generateAlisaTempAssets') {
+    inputs.files(fileTree(tempModelSourceDir) { include '*.gz.b64' })
+    outputs.dir(tempModelOutputDir)
+
+    doLast {
+        def outputRoot = tempModelOutputDir.get().asFile
+        def assets = [
+            'alisa_temp.geo.json.gz.b64': 'assets/alisacompanion/geo/alisa_temp.geo.json',
+            'alisa_temp.png.gz.b64': 'assets/alisacompanion/textures/entity/alisa_temp.png'
+        ]
+
+        assets.each { sourceName, targetName ->
+            def encoded = new File(tempModelSourceDir, sourceName).getText('UTF-8').trim()
+            def compressed = Base64.decoder.decode(encoded)
+            def target = new File(outputRoot, targetName)
+            target.parentFile.mkdirs()
+
+            new GZIPInputStream(new ByteArrayInputStream(compressed)).withCloseable { input ->
+                target.bytes = input.bytes
+            }
+        }
+    }
+}
+
+sourceSets.main.resources.srcDir(tempModelOutputDir)
+tasks.named('processResources') {
+    dependsOn tasks.named('generateAlisaTempAssets')
 }
 
 jar {

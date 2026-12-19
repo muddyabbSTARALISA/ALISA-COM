@@ -20,6 +20,10 @@ public final class ModCreativeTabs {
                 output.accept(ModItems.ALISA_SPAWN_EGG.get());
                 output.accept(ModItems.CHOCOLATE.get());
                 output.accept(ModItems.SODA.get());
+                output.accept(ModItems.BEAUTIFUL_PAPER.get());
+                output.accept(ModItems.FLOWER_BOUQUET.get());
+                output.accept(ModItems.WAYPOINT_POINTER.get());
+                output.accept(ModItems.DISPLAYATOR.get());
             })
             .build());
 

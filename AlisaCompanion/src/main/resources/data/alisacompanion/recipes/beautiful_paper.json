@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    { "tag": "minecraft:dyes" },
+    { "tag": "minecraft:dyes" },
+    { "item": "minecraft:paper" },
+    { "item": "minecraft:string" }
+  ],
+  "result": {
+    "item": "alisacompanion:beautiful_paper",
+    "count": 1
+  }
+}

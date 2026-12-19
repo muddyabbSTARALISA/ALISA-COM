@@ -12,6 +12,6 @@ public final class ModEntities {
     public static final DeferredRegister<EntityType<?>> ENTITY_TYPES = DeferredRegister.create(ForgeRegistries.ENTITY_TYPES, AlisaCompanion.MOD_ID);
     public static final RegistryObject<EntityType<AlisaEntity>> ALISA = ENTITY_TYPES.register("alisa",
         () -> EntityType.Builder.of(AlisaEntity::new, MobCategory.CREATURE)
-            .sized(0.6F, 1.8F).clientTrackingRange(8).build("alisa"));
+            .sized(0.75F, 1.73F).clientTrackingRange(8).build("alisa"));
     private ModEntities() { }
 }
