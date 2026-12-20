@@ -63,22 +63,25 @@ processResources {
     }
 }
 
-def tempModelSourceDir = file('model_sources')
-def tempModelOutputDir = layout.buildDirectory.dir('generated/resources/alisaTemp')
+def alisaV5SourceDir = file('model_sources')
+def alisaV5OutputDir = layout.buildDirectory.dir('generated/resources/alisaV5')
 
-tasks.register('generateAlisaTempAssets') {
-    inputs.files(fileTree(tempModelSourceDir) { include '*.gz.b64' })
-    outputs.dir(tempModelOutputDir)
+tasks.register('generateAlisaV5Assets') {
+    inputs.files(
+        file('model_sources/alisa_v5.geo.json.gz.b64'),
+        file('model_sources/alisa_v5.png.gz.b64')
+    )
+    outputs.dir(alisaV5OutputDir)
 
     doLast {
-        def outputRoot = tempModelOutputDir.get().asFile
+        def outputRoot = alisaV5OutputDir.get().asFile
         def assets = [
-            'alisa_temp.geo.json.gz.b64': 'assets/alisacompanion/geo/alisa_temp.geo.json',
-            'alisa_temp.png.gz.b64': 'assets/alisacompanion/textures/entity/alisa_temp.png'
+            'alisa_v5.geo.json.gz.b64': 'assets/alisacompanion/geo/alisa_v5.geo.json',
+            'alisa_v5.png.gz.b64': 'assets/alisacompanion/textures/entity/alisa_v5.png'
         ]
 
         assets.each { sourceName, targetName ->
-            def encoded = new File(tempModelSourceDir, sourceName).getText('UTF-8').trim()
+            def encoded = new File(alisaV5SourceDir, sourceName).getText('UTF-8').trim()
             def compressed = Base64.decoder.decode(encoded)
             def target = new File(outputRoot, targetName)
             target.parentFile.mkdirs()
@@ -90,9 +93,9 @@ tasks.register('generateAlisaTempAssets') {
     }
 }
 
-sourceSets.main.resources.srcDir(tempModelOutputDir)
+sourceSets.main.resources.srcDir(alisaV5OutputDir)
 tasks.named('processResources') {
-    dependsOn tasks.named('generateAlisaTempAssets')
+    dependsOn tasks.named('generateAlisaV5Assets')
 }
 
 jar {
