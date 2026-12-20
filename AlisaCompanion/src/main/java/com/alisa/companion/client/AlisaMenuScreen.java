@@ -128,8 +128,8 @@ public class AlisaMenuScreen extends Screen {
         long now = System.currentTimeMillis();
         double t = closing ? (now - closedAt) / 170.0 : (now - openedAt) / 230.0;
         t = Math.max(0.0, Math.min(1.0, t));
-        if (closing) return 1.0 - easeOutBack(t);
-        return 0.06 + 0.94 * easeOutBack(t);
+        if (closing) return Math.max(0.0, 1.0 - t);
+        return 0.06 + 0.94 * (1.0 - Math.pow(1.0 - t, 3));
     }
 
     private static double easeOutBack(double t) {
@@ -205,8 +205,8 @@ public class AlisaMenuScreen extends Screen {
             case 2 -> drawHeart(g, x + 4, y + 4);
             case 3 -> drawMessage(g, x + 3, y + 4);
             case 4 -> g.renderItem(new ItemStack(Items.RED_BED), x + 3, y + 3);
-            case 5 -> g.renderItem(new ItemStack(Items.BUNDLE), x + 3, y + 3);
-            case 6 -> drawGear(g, x + 3, y + 3);
+            case 5 -> drawGear(g, x + 3, y + 3);
+            case 6 -> g.renderItem(new ItemStack(Items.BUNDLE), x + 3, y + 3);
             default -> { }
         }
     }
@@ -344,7 +344,7 @@ public class AlisaMenuScreen extends Screen {
         int best = selected;
         double bestScore = -Double.MAX_VALUE;
         for (int i = 0; i < CELLS.length; i++) {
-            if (i == selected || TARGETS[i] == -1) continue;
+            if (i == selected) continue;
             double vx = CELLS[i][0] - sx, vy = CELLS[i][1] - sy;
             double dot = vx * dx + vy * dy;
             if (dot <= 0) continue;
