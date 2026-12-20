@@ -7,13 +7,14 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
+import net.minecraft.resources.ResourceLocation;
 import org.lwjgl.glfw.GLFW;
 
 public class AlisaMenuScreen extends Screen {
     private static final int HOME = 0, HRT = 1, TSK = 2, SSS = 3, SET = 5, SHM = 6, MSG = 7;
     private static final int MENU_SIZE = 256;
+    private static final ResourceLocation MENU_TEXTURE = ResourceLocation.fromNamespaceAndPath("alisacompanion", "textures/gui/alisa_menu.png");
+    private static final ResourceLocation SELECTION_TEXTURE = ResourceLocation.fromNamespaceAndPath("alisacompanion", "textures/gui/alisa_menu_selection.png");
     private static final int[][] CELLS = {
         {128, 66}, {84, 84}, {128, 128}, {188, 128}, {172, 172}, {128, 188}, {84, 172}
     };
@@ -179,63 +180,13 @@ public class AlisaMenuScreen extends Screen {
         graphics.pose().scale((float) scale, (float) scale, 1.0F);
         graphics.pose().translate(-MENU_SIZE / 2.0, -MENU_SIZE / 2.0, 0);
 
-        // Dark, nearly black radial-menu canvas; the original artwork's compact spacing is preserved.
-        graphics.fill(0, 0, MENU_SIZE, MENU_SIZE, 0xD9000000);
-        for (int i = 0; i < CELLS.length; i++) drawCell(graphics, CELLS[i][0] - 11, CELLS[i][1] - 11, i);
+        // The base artwork contains no selection marker. The red frame is a separate overlay texture.
+        graphics.blit(MENU_TEXTURE, 0, 0, 0, 0.0F, 0.0F, MENU_SIZE, MENU_SIZE, MENU_SIZE, MENU_SIZE);
         if (selected >= 0) {
             int x = CELLS[selected][0] - 12, y = CELLS[selected][1] - 12;
-            // Selection is a separate overlay and is absent from the base menu state.
-            graphics.renderOutline(x, y, 24, 24, 0xFFE34262);
-            graphics.renderOutline(x + 1, y + 1, 22, 22, 0xFF8F263D);
+            graphics.blit(SELECTION_TEXTURE, x, y, 0, 0.0F, 0.0F, 24, 24, 24, 24);
         }
         graphics.pose().popPose();
-    }
-
-    private void drawCell(GuiGraphics g, int x, int y, int index) {
-        g.fill(x, y, x + 22, y + 22, 0xFF09090B);
-        g.fill(x + 1, y + 1, x + 21, y + 21, 0xFF29292D);
-        g.fill(x + 2, y + 2, x + 20, y + 20, 0xFF111114);
-        g.renderOutline(x, y, 22, 22, 0xFF414146);
-        switch (index) {
-            case 0 -> g.renderItem(new ItemStack(Items.OAK_SIGN), x + 3, y + 3);
-            case 1 -> {
-                g.renderItem(new ItemStack(Items.CHAIN), x + 3, y + 3);
-                g.fill(x + 10, y + 7, x + 13, y + 15, 0xFF111114);
-            }
-            case 2 -> drawHeart(g, x + 4, y + 4);
-            case 3 -> drawMessage(g, x + 3, y + 4);
-            case 4 -> g.renderItem(new ItemStack(Items.RED_BED), x + 3, y + 3);
-            case 5 -> drawGear(g, x + 3, y + 3);
-            case 6 -> g.renderItem(new ItemStack(Items.BUNDLE), x + 3, y + 3);
-            default -> { }
-        }
-    }
-
-    private void drawHeart(GuiGraphics g, int x, int y) {
-        int c = 0xFFE43D62;
-        g.fill(x + 2, y + 1, x + 6, y + 4, c);
-        g.fill(x + 8, y + 1, x + 12, y + 4, c);
-        g.fill(x, y + 3, x + 14, y + 8, c);
-        g.fill(x + 2, y + 8, x + 12, y + 11, c);
-        g.fill(x + 5, y + 11, x + 9, y + 14, c);
-    }
-
-    private void drawMessage(GuiGraphics g, int x, int y) {
-        g.fill(x + 1, y + 1, x + 14, y + 10, 0xFFE8E8EA);
-        g.fill(x + 3, y + 10, x + 7, y + 13, 0xFFE8E8EA);
-        g.fill(x + 4, y + 4, x + 6, y + 6, 0xFF77777D);
-        g.fill(x + 8, y + 4, x + 10, y + 6, 0xFF77777D);
-        g.fill(x + 12, y + 4, x + 14, y + 6, 0xFF77777D);
-    }
-
-    private void drawGear(GuiGraphics g, int x, int y) {
-        int c = 0xFF77777D;
-        g.fill(x + 5, y, x + 10, y + 3, c);
-        g.fill(x + 5, y + 12, x + 10, y + 15, c);
-        g.fill(x, y + 5, x + 3, y + 10, c);
-        g.fill(x + 12, y + 5, x + 15, y + 10, c);
-        g.fill(x + 3, y + 3, x + 12, y + 12, c);
-        g.fill(x + 6, y + 6, x + 9, y + 9, 0xFF17171A);
     }
 
     private void renderSection(GuiGraphics graphics) {
