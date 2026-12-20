@@ -154,13 +154,7 @@ public class AlisaMenuScreen extends Screen {
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         renderBackground(graphics);
         if (page == HOME) {
-            int hover = hoveredCell(mouseX, mouseY);
-            if (hover >= 0) {
-                selected = hover;
-                keyboardSelection = false;
-            } else if (!keyboardSelection) {
-                selected = -1;
-            }
+            if (!keyboardSelection) selected = hoveredCell(mouseX, mouseY);
             renderRadialMenu(graphics);
         } else {
             renderSection(graphics);
@@ -252,6 +246,13 @@ public class AlisaMenuScreen extends Screen {
     private static String formatPoints(double value) {
         String formatted = String.format(java.util.Locale.ROOT, "%.1f", value);
         return formatted.endsWith(".0") ? formatted.substring(0, formatted.length() - 2) : formatted;
+    }
+
+    @Override
+    public void mouseMoved(double mouseX, double mouseY) {
+        keyboardSelection = false;
+        selected = hoveredCell(mouseX, mouseY);
+        super.mouseMoved(mouseX, mouseY);
     }
 
     @Override
