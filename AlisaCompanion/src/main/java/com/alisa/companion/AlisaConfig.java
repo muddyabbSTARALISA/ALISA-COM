@@ -1,6 +1,8 @@
 package com.alisa.companion;
 
 import net.minecraftforge.common.ForgeConfigSpec;
+import net.minecraftforge.fml.ModLoadingContext;
+import net.minecraftforge.fml.config.ModConfig;
 
 /** Client-side preferences that should survive leaving and reopening a world. */
 public final class AlisaConfig {
@@ -34,9 +36,16 @@ public final class AlisaConfig {
 
     public static void setPathEnabled(boolean enabled) {
         DISPLAY_PATH.set(enabled);
+        save();
     }
 
     public static void setVisionEnabled(boolean enabled) {
         DISPLAY_VISION.set(enabled);
+        save();
+    }
+
+    private static void save() {
+        ModConfig config = ModLoadingContext.get().getActiveContainer().getConfig(ModConfig.Type.CLIENT);
+        if (config != null) config.save();
     }
 }
