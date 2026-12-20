@@ -140,6 +140,8 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     private int selectedHotbarSlot = 0;
     private final AnimatableInstanceCache geoCache = GeckoLibUtil.createInstanceCache(this);
     private boolean teleportEnabled = true;
+    private static final EntityDataAccessor<Boolean> DATA_TELEPORT_ENABLED =
+        SynchedEntityData.defineId(AlisaEntity.class, EntityDataSerializers.BOOLEAN);
     // Last walkable node of the active player-placed waypoint route.
     private BlockPos waypointStandNode;
     // Prevent repeated jump commands for the same elevated route node.
@@ -178,6 +180,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     protected void defineSynchedData() {
         super.defineSynchedData();
         this.entityData.define(DATA_SELECTED_HOTBAR_ITEM, ItemStack.EMPTY);
+        this.entityData.define(DATA_TELEPORT_ENABLED, true);
         this.entityData.define(DATA_RELATIONSHIP_TENTHS, 0);
         this.entityData.define(DATA_OFFHAND_ITEM, ItemStack.EMPTY);
         this.entityData.define(DATA_HAS_TEST_WAYPOINT, false);
@@ -1044,10 +1047,13 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
         return this.entityData.get(DATA_DEBUG_TARGET);
     }
 
-    public boolean isTeleportEnabled() { return teleportEnabled; }
+    public boolean isTeleportEnabled() {
+        return this.level().isClientSide ? this.entityData.get(DATA_TELEPORT_ENABLED) : teleportEnabled;
+    }
 
     public void toggleTeleport(Player player) {
         teleportEnabled = !teleportEnabled;
+        this.entityData.set(DATA_TELEPORT_ENABLED, teleportEnabled);
         player.displayClientMessage(Component.literal("Автотелепортация Алисы: "
             + (teleportEnabled ? "включена" : "выключена") + "."), false);
     }
@@ -1366,6 +1372,7 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
         teleportEnabled = !tag.contains("AlisaTeleportEnabled") || tag.getBoolean("AlisaTeleportEnabled");
+        this.entityData.set(DATA_TELEPORT_ENABLED, teleportEnabled);
         boolean hasWaypoint = tag.getBoolean("AlisaHasTestWaypoint");
         this.entityData.set(DATA_HAS_TEST_WAYPOINT, hasWaypoint);
         this.entityData.set(DATA_TEST_WAYPOINT,
