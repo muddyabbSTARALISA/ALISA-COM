@@ -13,8 +13,8 @@ import org.lwjgl.glfw.GLFW;
 public class AlisaMenuScreen extends Screen {
     private static final int HOME = 0, HRT = 1, TSK = 2, SSS = 3, SET = 5, SHM = 6, MSG = 7;
     private static final int MENU_SIZE = 256;
-    private static final ResourceLocation MENU_TEXTURE = ResourceLocation.fromNamespaceAndPath("alisacompanion", "textures/gui/alisa_menu.png");
-    private static final ResourceLocation SELECTION_TEXTURE = ResourceLocation.fromNamespaceAndPath("alisacompanion", "textures/gui/alisa_menu_selection.png");
+    private static final ResourceLocation MENU_TEXTURE = new ResourceLocation("alisacompanion", "textures/gui/alisa_menu.png");
+    private static final ResourceLocation SELECTION_TEXTURE = new ResourceLocation("alisacompanion", "textures/gui/alisa_menu_selection.png");
     private static final int[][] CELLS = {
         {128, 66}, {84, 84}, {128, 128}, {188, 128}, {172, 172}, {128, 188}, {84, 172}
     };
