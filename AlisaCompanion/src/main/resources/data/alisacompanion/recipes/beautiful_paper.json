@@ -1,8 +1,8 @@
 {
   "type": "minecraft:crafting_shapeless",
   "ingredients": [
-    { "tag": "minecraft:dyes" },
-    { "tag": "minecraft:dyes" },
+    { "tag": "forge:dyes" },
+    { "tag": "forge:dyes" },
     { "item": "minecraft:paper" },
     { "item": "minecraft:string" }
   ],
