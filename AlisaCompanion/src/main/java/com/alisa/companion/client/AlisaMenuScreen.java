@@ -13,7 +13,7 @@ import org.lwjgl.glfw.GLFW;
 public class AlisaMenuScreen extends Screen {
     private static final int HOME = 0, HRT = 1, TSK = 2, SSS = 3, SET = 5, SHM = 6, MSG = 7;
     private static final int MENU_SIZE = 256;
-    private static final double MENU_ZOOM = 1.5;
+    private static final double MENU_ZOOM = 3.0;
     private static final int SELECTION_SIZE = 24;
     private static final ResourceLocation MENU_TEXTURE = new ResourceLocation("alisacompanion", "textures/gui/alisa_menu.png");
     private static final ResourceLocation SELECTION_TEXTURE = new ResourceLocation("alisacompanion", "textures/gui/alisa_menu_selection.png");
@@ -182,7 +182,7 @@ public class AlisaMenuScreen extends Screen {
             int x = CELLS[selected][0] - SELECTION_SIZE / 2;
             int y = CELLS[selected][1] - SELECTION_SIZE / 2;
             graphics.blit(SELECTION_TEXTURE, x, y, 0, 0.0F, 0.0F,
-                SELECTION_SIZE, SELECTION_SIZE, 24, 24);
+                SELECTION_SIZE, SELECTION_SIZE, MENU_SIZE, MENU_SIZE);
         }
         graphics.pose().popPose();
     }
