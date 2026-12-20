@@ -1,5 +1,7 @@
 package com.alisa.companion.client;
 
+import com.alisa.companion.AlisaConfig;
+
 import com.alisa.companion.AlisaCompanion;
 import com.alisa.companion.entity.AlisaEntity;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -58,51 +60,49 @@ public final class AlisaVisionDebug {
     private static int scanTicker;
     private static int reportTicker;
     private static int pathReportTicker;
-    private static boolean displayPathEnabled = true;
-    private static boolean displayVisionEnabled = true;
 
     private AlisaVisionDebug() { }
 
     public static void togglePath(net.minecraft.world.entity.player.Player player) {
-        displayPathEnabled = !displayPathEnabled;
-        if (!displayPathEnabled) {
+        AlisaConfig.setPathEnabled(!AlisaConfig.isPathEnabled());
+        if (!AlisaConfig.isPathEnabled()) {
             // The waypoint marker belongs to the path layer; vision data remains untouched.
         }
-        sendDisplayStatus(player, "Путь", displayPathEnabled);
+        sendDisplayStatus(player, "Путь", AlisaConfig.isPathEnabled());
     }
 
     public static void toggleVision(net.minecraft.world.entity.player.Player player) {
-        displayVisionEnabled = !displayVisionEnabled;
-        if (!displayVisionEnabled) {
+        AlisaConfig.setVisionEnabled(!AlisaConfig.isVisionEnabled());
+        if (!AlisaConfig.isVisionEnabled()) {
             BLOCK_FRAMES.clear();
             MEMORY_FRAMES.clear();
             SAFE_NODE_FRAMES.clear();
             ENTITY_FRAMES.clear();
             reportTicker = 0;
         }
-        sendDisplayStatus(player, "Взгляд", displayVisionEnabled);
+        sendDisplayStatus(player, "Взгляд", AlisaConfig.isVisionEnabled());
     }
 
     private static void sendDisplayStatus(net.minecraft.world.entity.player.Player player, String layer, boolean enabled) {
         if (player != null) {
             player.displayClientMessage(Component.literal("Отображатель — " + layer + ": "
                 + (enabled ? "включён" : "выключен")
-                + " | Путь: " + (displayPathEnabled ? "ВКЛ" : "ВЫКЛ")
-                + " | Взгляд: " + (displayVisionEnabled ? "ВКЛ" : "ВЫКЛ")), true);
+                + " | Путь: " + (AlisaConfig.isPathEnabled() ? "ВКЛ" : "ВЫКЛ")
+                + " | Взгляд: " + (AlisaConfig.isVisionEnabled() ? "ВКЛ" : "ВЫКЛ")), true);
         }
     }
 
     public static boolean isPathEnabled() {
-        return displayPathEnabled;
+        return AlisaConfig.isPathEnabled();
     }
 
     public static boolean isVisionEnabled() {
-        return displayVisionEnabled;
+        return AlisaConfig.isVisionEnabled();
     }
 
     @SubscribeEvent
     public static void onClientTick(TickEvent.ClientTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || (!displayVisionEnabled && !displayPathEnabled)) return;
+        if (event.phase != TickEvent.Phase.END || (!AlisaConfig.isVisionEnabled() && !AlisaConfig.isPathEnabled())) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || mc.player == null) {
             clear();
@@ -125,10 +125,10 @@ public final class AlisaVisionDebug {
         }
 
         trackedAlisa = alisa;
-        knownVisionPlan = displayPathEnabled && alisa.hasDebugTarget()
+        knownVisionPlan = AlisaConfig.isPathEnabled() && alisa.hasDebugTarget()
             ? alisa.findKnownVisionPath(alisa.blockPosition(), alisa.getDebugTarget())
             : List.of();
-        if (displayPathEnabled && ++pathReportTicker >= REPORT_INTERVAL) {
+        if (AlisaConfig.isPathEnabled() && ++pathReportTicker >= REPORT_INTERVAL) {
             pathReportTicker = 0;
             int[] counts = countPathBranches(alisa, mc);
             if (counts[0] + counts[1] > 0) {
@@ -148,7 +148,7 @@ public final class AlisaVisionDebug {
                     + " | это предварительный маршрут по памяти"), false);
             }
         }
-        if (!displayVisionEnabled) {
+        if (!AlisaConfig.isVisionEnabled()) {
             BLOCK_FRAMES.clear();
             ENTITY_FRAMES.clear();
             return;
@@ -297,7 +297,7 @@ public final class AlisaVisionDebug {
 
     @SubscribeEvent
     public static void onRenderLevel(RenderLevelStageEvent event) {
-        if ((!displayPathEnabled && !displayVisionEnabled)
+        if ((!AlisaConfig.isPathEnabled() && !AlisaConfig.isVisionEnabled())
             || event.getStage() != RenderLevelStageEvent.Stage.AFTER_ENTITIES || trackedAlisa == null
             || !trackedAlisa.isAlive() || trackedAlisa.level().isClientSide == false) return;
         Minecraft mc = Minecraft.getInstance();
@@ -316,7 +316,7 @@ public final class AlisaVisionDebug {
         Matrix4f matrix = pose.last().pose();
         Matrix3f normalMatrix = pose.last().normal();
 
-        if (displayVisionEnabled) {
+        if (AlisaConfig.isVisionEnabled()) {
             for (AABB box : MEMORY_FRAMES) {
                 LevelRenderer.renderLineBox(pose, lines, box, 0.72F, 0.42F, 1.0F, 0.48F);
             }
@@ -341,7 +341,7 @@ public final class AlisaVisionDebug {
                 LevelRenderer.renderLineBox(pose, lines, box, 1.0F, 0.25F, 0.25F, 1.0F);
             }
         }
-        if (displayPathEnabled) {
+        if (AlisaConfig.isPathEnabled()) {
             // Violet is the route calculated only from Alisa's remembered safe-node graph.
             // It is a preview and does not replace the live vanilla navigation path.
             for (int index = 0; index < knownVisionPlan.size(); index++) {
@@ -408,7 +408,7 @@ public final class AlisaVisionDebug {
         }
 
         // The viewing sector is rendered only when the independent vision layer is enabled.
-        if (displayVisionEnabled) {
+        if (AlisaConfig.isVisionEnabled()) {
             Vec3 farCenter = fieldOrigin.add(fieldForward.scale(RANGE));
             double halfWidth = Math.tan(Math.toRadians(60.0D)) * RANGE;
             Vec3 left = farCenter.add(fieldRight.scale(-halfWidth));
