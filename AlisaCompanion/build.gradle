@@ -95,21 +95,6 @@ tasks.register('generateAlisaV5Assets') {
                 decoded = input.bytes
             }
 
-            // The source artwork accidentally contains a detached 24x24 tile at the canvas origin.
-            // Remove only that stray corner tile while generating the runtime texture.
-            if (sourceName == 'menu_radial.png.gz.b64') {
-                def image = javax.imageio.ImageIO.read(new ByteArrayInputStream(decoded))
-                if (image != null && image.width >= 24 && image.height >= 24) {
-                    for (int y = 0; y < 24; y++) {
-                        for (int x = 0; x < 24; x++) {
-                            image.setRGB(x, y, image.getRGB(x, y) & 0x00FFFFFF)
-                        }
-                    }
-                    def buffer = new java.io.ByteArrayOutputStream()
-                    javax.imageio.ImageIO.write(image, 'png', buffer)
-                    decoded = buffer.toByteArray()
-                }
-            }
             target.bytes = decoded
         }
     }
