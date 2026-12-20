@@ -13,6 +13,8 @@ import org.lwjgl.glfw.GLFW;
 public class AlisaMenuScreen extends Screen {
     private static final int HOME = 0, HRT = 1, TSK = 2, SSS = 3, SET = 5, SHM = 6, MSG = 7;
     private static final int MENU_SIZE = 256;
+    private static final double MENU_ZOOM = 1.5;
+    private static final int SELECTION_SIZE = 32;
     private static final ResourceLocation MENU_TEXTURE = new ResourceLocation("alisacompanion", "textures/gui/alisa_menu.png");
     private static final ResourceLocation SELECTION_TEXTURE = new ResourceLocation("alisacompanion", "textures/gui/alisa_menu_selection.png");
     private static final int[][] CELLS = {
@@ -114,7 +116,7 @@ public class AlisaMenuScreen extends Screen {
     }
 
     private int hoveredCell(double mouseX, double mouseY) {
-        double scale = menuScale();
+        double scale = menuScale() * MENU_ZOOM;
         double left = width / 2.0 - MENU_SIZE * scale / 2.0;
         double top = height / 2.0 - MENU_SIZE * scale / 2.0;
         for (int i = 0; i < CELLS.length; i++) {
@@ -163,7 +165,7 @@ public class AlisaMenuScreen extends Screen {
     }
 
     private void renderRadialMenu(GuiGraphics graphics) {
-        double scale = menuScale();
+        double scale = menuScale() * MENU_ZOOM;
         if (closing && scale <= 0.01) return;
         int size = (int) Math.round(MENU_SIZE * scale);
         int left = width / 2 - size / 2;
@@ -177,8 +179,10 @@ public class AlisaMenuScreen extends Screen {
         // The base artwork contains no selection marker. The red frame is a separate overlay texture.
         graphics.blit(MENU_TEXTURE, 0, 0, 0, 0.0F, 0.0F, MENU_SIZE, MENU_SIZE, MENU_SIZE, MENU_SIZE);
         if (selected >= 0) {
-            int x = CELLS[selected][0] - 12, y = CELLS[selected][1] - 12;
-            graphics.blit(SELECTION_TEXTURE, x, y, 0, 0.0F, 0.0F, 24, 24, 24, 24);
+            int x = CELLS[selected][0] - SELECTION_SIZE / 2;
+            int y = CELLS[selected][1] - SELECTION_SIZE / 2;
+            graphics.blit(SELECTION_TEXTURE, x, y, 0, 0.0F, 0.0F,
+                SELECTION_SIZE, SELECTION_SIZE, 24, 24);
         }
         graphics.pose().popPose();
     }
