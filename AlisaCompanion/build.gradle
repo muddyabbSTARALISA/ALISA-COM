@@ -69,7 +69,9 @@ def alisaV5OutputDir = layout.buildDirectory.dir('generated/resources/alisaV5')
 tasks.register('generateAlisaV5Assets') {
     inputs.files(
         file('model_sources/alisa_v5.geo.json.gz.b64'),
-        file('model_sources/alisa_v5.png.gz.b64')
+        file('model_sources/alisa_v5.png.gz.b64'),
+        file('model_sources/menu_radial.png.gz.b64'),
+        file('model_sources/menu_selection.png.gz.b64')
     )
     outputs.dir(alisaV5OutputDir)
 
@@ -77,7 +79,9 @@ tasks.register('generateAlisaV5Assets') {
         def outputRoot = alisaV5OutputDir.get().asFile
         def assets = [
             'alisa_v5.geo.json.gz.b64': 'assets/alisacompanion/geo/alisa_v5.geo.json',
-            'alisa_v5.png.gz.b64': 'assets/alisacompanion/textures/entity/alisa_v5.png'
+            'alisa_v5.png.gz.b64': 'assets/alisacompanion/textures/entity/alisa_v5.png',
+            'menu_radial.png.gz.b64': 'assets/alisacompanion/textures/gui/alisa_menu.png',
+            'menu_selection.png.gz.b64': 'assets/alisacompanion/textures/gui/alisa_menu_selection.png'
         ]
 
         assets.each { sourceName, targetName ->
