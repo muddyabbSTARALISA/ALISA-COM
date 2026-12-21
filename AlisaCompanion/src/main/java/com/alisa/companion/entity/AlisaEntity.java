@@ -867,13 +867,24 @@ public class AlisaEntity extends TamableAnimal implements GeoEntity {
     }
 
     private void finishTestWaypoint() {
-        // Finishing movement must not erase the destination marker. Keep the
-        // completed waypoint as the displayed target until another is selected.
-        BlockPos completedTarget = getTestWaypoint().immutable();
-        this.entityData.set(DATA_DEBUG_TARGET, completedTarget);
-        this.entityData.set(DATA_HAS_DEBUG_TARGET, true);
+        // Reaching the destination completes and clears the waypoint entirely.
         this.entityData.set(DATA_TEST_WAYPOINT_ACTIVE, false);
+        this.entityData.set(DATA_HAS_TEST_WAYPOINT, false);
+        this.entityData.set(DATA_HAS_DEBUG_TARGET, false);
+        this.entityData.set(DATA_DEBUG_PATH, "");
         this.waypointStandNode = null;
+        this.lastWaypointJumpNode = null;
+        this.navigation.stop();
+    }
+
+    public void cancelTestWaypoint() {
+        if (this.level().isClientSide || !hasTestWaypoint()) return;
+        this.entityData.set(DATA_TEST_WAYPOINT_ACTIVE, false);
+        this.entityData.set(DATA_HAS_TEST_WAYPOINT, false);
+        this.entityData.set(DATA_HAS_DEBUG_TARGET, false);
+        this.entityData.set(DATA_DEBUG_PATH, "");
+        this.waypointStandNode = null;
+        this.lastWaypointJumpNode = null;
         this.navigation.stop();
     }
 
