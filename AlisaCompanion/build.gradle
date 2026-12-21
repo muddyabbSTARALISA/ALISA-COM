@@ -1,3 +1,6 @@
+import java.io.ByteArrayInputStream
+import java.util.zip.GZIPInputStream
+
 plugins {
     id 'eclipse'
     id 'idea'
@@ -58,6 +61,44 @@ processResources {
     filesMatching(['META-INF/mods.toml', 'pack.mcmeta']) {
         expand replaceProperties + [project: project]
     }
+}
+
+def alisaV5SourceDir = file('model_sources')
+def alisaV5OutputDir = layout.buildDirectory.dir('generated/resources/alisaV5')
+
+tasks.register('generateAlisaV5Assets') {
+    inputs.files(
+        file('model_sources/alisa_v5.geo.json.gz.b64'),
+        file('model_sources/alisa_v5.png.gz.b64'),
+    )
+    outputs.dir(alisaV5OutputDir)
+
+    doLast {
+        def outputRoot = alisaV5OutputDir.get().asFile
+        def assets = [
+            'alisa_v5.geo.json.gz.b64': 'assets/alisacompanion/geo/alisa_v5.geo.json',
+            'alisa_v5.png.gz.b64': 'assets/alisacompanion/textures/entity/alisa_v5.png'
+        ]
+
+        assets.each { sourceName, targetName ->
+            def encoded = new File(alisaV5SourceDir, sourceName).getText('UTF-8').trim()
+            def compressed = Base64.decoder.decode(encoded)
+            def target = new File(outputRoot, targetName)
+            target.parentFile.mkdirs()
+
+            byte[] decoded
+            new GZIPInputStream(new ByteArrayInputStream(compressed)).withCloseable { input ->
+                decoded = input.bytes
+            }
+
+            target.bytes = decoded
+        }
+    }
+}
+
+sourceSets.main.resources.srcDir(alisaV5OutputDir)
+tasks.named('processResources') {
+    dependsOn tasks.named('generateAlisaV5Assets')
 }
 
 jar {
