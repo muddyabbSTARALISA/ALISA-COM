@@ -69,7 +69,8 @@ public final class ModItems {
                 }
 
                 alisa.setTestWaypoint(destination);
-                data.remove("AlisaWaypointSelection");
+                // Keep the selected companion linked to the pointer so Shift + left-click
+                // on any block can cancel this waypoint before it is reached.
                 player.displayClientMessage(net.minecraft.network.chat.Component.literal(
                     "Конечная точка Алисы установлена: " + destination.getX() + ", "
                     + destination.getY() + ", " + destination.getZ()), false);
