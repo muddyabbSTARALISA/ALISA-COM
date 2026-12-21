@@ -1,6 +1,8 @@
 package com.alisa.companion.client;
 
 import com.alisa.companion.menu.AlisaInventoryMenu;
+import com.alisa.companion.client.AlisaMenuScreen;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
@@ -33,6 +35,15 @@ public class AlisaInventoryScreen extends AbstractContainerScreen<AlisaInventory
         graphics.fill(x, y, x + 18, y + 18, EDGE);
         graphics.fill(x + 1, y + 1, x + 17, y + 17, SLOT_EDGE);
         graphics.fill(x + 2, y + 2, x + 16, y + 16, SLOT);
+    }
+
+    @Override
+    public void onClose() {
+        var alisa = menu.getAlisa();
+        super.onClose();
+        if (alisa != null && alisa.isAlive()) {
+            Minecraft.getInstance().setScreen(new AlisaMenuScreen(alisa));
+        }
     }
 
     @Override
